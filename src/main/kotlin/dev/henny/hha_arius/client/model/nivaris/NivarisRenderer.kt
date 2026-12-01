@@ -5,6 +5,7 @@ import dev.henny.hha_arius.boss.AriusTimings
 import dev.henny.hha_arius.boss.EntrancePath
 import dev.henny.hha_arius.boss.NivarisEntity
 import dev.henny.hha_arius.boss.NivarisMode
+import dev.henny.hha_arius.boss.NivarisPose
 import dev.henny.hha_arius.boss.NivarisShape
 import dev.henny.hha_arius.client.fx.DragonVeil
 import net.minecraft.client.model.ModelPart
@@ -209,19 +210,25 @@ class NivarisRenderer(context: EntityRendererFactory.Context) :
         val p = s.p
         val m = model
         val returnCling = s.mode == NivarisMode.RETURN_COIL
-        val spireGrip = s.spireGrip
         when (i) {
             NivarisShape.WING_GLIED -> {
-                // Smooth monotonic Euler fold/unfold (no 180° quaternion hemisphere flip or downward kink during landing/reveal).
+                // Seit 1.15.16 (Spieler: „die Flügel sind manchmal falsch herum“): Die alte Faltung drehte die Schwinge mit
+                // pitch 180° um den eigenen Knochen. Beim Öffnen/Schließen kippte die Haut dabei durch die Senkrechte, im
+                // Liegen zeigte die Unterseite nach oben und der Knochen stand wie ein Stock nach hinten. Jetzt: der Knochen
+                // schwenkt waagerecht nach hinten an die Flanke (yaw), die Haut klappt um den Knochen nach oben über den
+                // Rücken (pitch 0 bis etwa 70°). Die Oberseite zeigt in jeder Zwischenlage nach außen bzw. oben, nie nach unten.
                 val w = MathHelper.clamp(s.wingOpen, 0f, 1f)
                 val flap = MathHelper.clamp(p[NivarisModel.FLAP], -1.2f, 1.2f) * (1f - s.wingTuck)
                 val tight = maxOf(MathHelper.clamp(p[NivarisModel.TIGHT], 0f, 1f), s.wingTuck)
                 val deg = MathHelper.RADIANS_PER_DEGREE
                 val flapYaw = (if (flap > 0f) 6f * flap else -4f * flap) * deg
-                val flapRoll = (if (flap > 0f) 40f * flap else 34f * flap) * deg
-                val foldYaw = (83f - 3f * tight) * deg
-                val foldRoll = (-22f - 10f * tight) * deg
-                val foldPitch = 180f * deg
+                // Am Boden und beim Aufsetzen reicht der Abschlag höchstens so weit, dass die Spitzen (rund 9 Blöcke vom
+                // Schultergelenk) über dem Schnee bleiben, statt wie ein Stock hineinzustechen.
+                val grounded = s.mode == NivarisMode.NORMAL && (s.fly < 0.99f || s.bossPose == NivarisPose.LAND)
+                val flapRoll = ((if (flap > 0f) 40f * flap else 34f * flap).let { if (grounded) maxOf(it, -14f) else it }) * deg
+                val foldYaw = (82f - 2f * tight) * deg
+                val foldRoll = (4f + 2f * tight) * deg
+                val foldPitch = (66f + 8f * tight) * deg
                 // When rearing on the ground (e.g. ROAR), WING_GLIED pitches up so backward yaw aims wingtips into snow;
                 // lift open wings cleanly upward proportional to the segment's rear-up slope.
                 val segBackY = s.frame[i * 9 + 7]
@@ -230,10 +237,16 @@ class NivarisRenderer(context: EntityRendererFactory.Context) :
                 val roll = MathHelper.lerp(w, foldRoll, flapRoll) + rearWingLift
                 val yaw = MathHelper.lerp(w, foldYaw, flapYaw)
                 val pitch = MathHelper.lerp(w, foldPitch, 0f)
-                val memFold = if (returnCling) 1f else maxOf(spireGrip, 0.56f) * (1f - w)
+                // Angelegt ganz zusammengeschoben: kürzerer Knochen an der Flanke, die Haut nur als schmaler Fächer über dem Rücken.
+                val memFold = if (returnCling) 1f else (1f - w)
+                // Angelegt liegt der Knochen entlang des Rumpfs nach hinten. Fällt der Rücken hinter der Schulter ab (Brust
+                // aufgerichtet), hebt er sich um dieselbe Neigung, damit die Schwinge über der Flanke bleibt statt im Schnee.
+                val foldLift = if (s.mode == NivarisMode.NORMAL)
+                    ((kotlin.math.asin((-segBackY).coerceIn(0f, 0.9f).toDouble()).toFloat() + 6f * deg) * (1f - w)) else 0f
                 for (sgn in intArrayOf(1, -1)) {
-                    val r = if (returnCling) Quaternionf().rotationZYX(0f, sgn * 90f * deg, 165f * deg)
-                        else Quaternionf().rotationZYX(sgn * roll, sgn * yaw, pitch)
+                    // An der Nadel dieselbe Faltung, eng angelegt (Oberseite nach außen, nicht wie früher pitch 165° kopfüber).
+                    val r = if (returnCling) Quaternionf().rotationZYX(sgn * 6f * deg, sgn * 84f * deg, 74f * deg)
+                        else Quaternionf().rotationX(foldLift).mul(Quaternionf().rotationZYX(sgn * roll, sgn * yaw, pitch))
                     limb(q, matrices, if (sgn > 0) m.wingR else m.wingL, -6f * sgn, -6f, 4f, r, girth, stretch, layer, light, overlay, color, foldAmount = memFold)
                 }
             }
@@ -262,7 +275,7 @@ class NivarisRenderer(context: EntityRendererFactory.Context) :
         matrices.multiply(r)
         // In the perch the membrane is pleated against the trailing bones and smoothly unfurls on roar/launch.
         if (foldAmount > 0.01f) {
-            matrices.scale(1f - 0.2f * foldAmount, 1f, 1f - 0.65f * foldAmount)
+            matrices.scale(1f - 0.34f * foldAmount, 1f, 1f - 0.62f * foldAmount)
         }
         q.submitModelPart(part, matrices, layer, light, overlay, null, color, null)
         matrices.pop()

@@ -28,7 +28,8 @@ import kotlin.math.sqrt
  * 1. Arius steht noch und hebt den Blick, eine Zeile. Dann hebt er Solvane in den Himmel und lässt los
  *    ([Entrance.release], Paket V5): Die Klinge löst sich in einen Strom aus weißem Licht und Eiskristallen auf, der zur
  *    Nadel zieht – Solvane *ist* der Drache. Er setzt sich ohne Schwert auf [ArenaLayout.WATCH_SEAT].
- * 2. Schon während des Abflugs verdichtet sich der Schneesturm, die Windungen erscheinen an der Nadel. Im Sturm: einzelne Windungen gleiten vorbei, dann der Kristallkamm von oben. Nie das Ganze.
+ * 2. Schon während des Abflugs verdichtet sich der Schneesturm, die Windungen erscheinen an der Nadel. Im Sturm: eine
+ *    Fahrt an den Windungen hinauf, der Sturm lichtet sich; dann nah das ruhende Auge, das aufglimmt. Nie das Ganze.
  * 3. Die Wolken reißen auf: weite Einstellung vom Rand der Schlucht, Nadel und Körper, der Kopf hebt sich über den
  *    Gipfel. Nah am Kopf: Brüllen, die Augen glühen, Name als Titelkarte.
  * 4. Sie löst sich vom Fels ([NivarisMode.UNCOIL]): Kopf voran, der Körper gleitet Glied für Glied von der Helix in die
@@ -488,21 +489,20 @@ internal object Entrance {
         fxAll(f, FxKind.BLIZZARD, coilAt(f, 0.82), 8f, 40)
         wait(96 - (RELEASE_ARRIVAL - RELEASE_TICKS) - silhouetteTicks)
 
-        // 3) Nahaufnahme schräg von unten direkt an der Windung am massiven blauen Eis (44 Ticks, deutlicher Perspektivwechsel).
-        val clawAnchor = coilAt(f, 0.68)
-        val clawOut = EntrancePath.coilOutward(EntrancePath.coil(0.68))
-        val clawTan = coilAt(f, 0.71).subtract(coilAt(f, 0.65)).let {
-            val flat = Vec3d(it.x, 0.0, it.z)
-            if (flat.lengthSquared() < 1e-6) Vec3d(0.0, 0.0, -1.0) else flat.normalize()
+        // 3) Seit 1.15.16 (Spieler: „zwei Shots zeigen nur dieselbe Stelle ihres Rückens“): statt einer zweiten Nahaufnahme
+        //    der Windung das ruhende Auge an der Nordost-Schulter. Langsame Fahrt heran, das Auge glimmt auf. Der ganze Kopf
+        //    hebt sich erst in der Totalen danach ins Bild.
+        val rest = f.abs(EntrancePath.HEAD_REST)
+        val eye = rest.add(-0.3, 0.55, -1.0)
+        scene.line(rest.add(6.2, 0.9, -5.6), rest.add(5.0, 1.1, -4.5), eye.add(0.4, -0.05, 0.3), eye.add(0.3, 0.0, 0.2), 44, 46.0, 40.0)
+        d.eyeGlow = 4
+        sound(f, "glacier.crack", rest, 1.6f, 1.4f)
+        for (t in 1..44) {
+            if (t == 16) sound(f, "nivaris.inhale", rest, 1.8f, 0.6f)
+            // Erst ein Lidschlag Dunkel, dann öffnet sich das Glühen weich.
+            d.eyeGlow = (4 + 56 * ((t - 12) / 22.0).coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }).toInt()
+            yield(Unit)
         }
-        val clawGrip = clawAnchor.subtract(clawOut.multiply(1.3)).add(0.0, -0.7, 0.0)
-        scene.rawLine(
-            clawAnchor.add(clawOut.multiply(6.2)).add(clawTan.multiply(4.2)).add(0.0, -2.6, 0.0),
-            clawAnchor.add(clawOut.multiply(5.4)).add(clawTan.multiply(3.0)).add(0.0, -2.0, 0.0),
-            clawGrip.add(0.0, -0.2, 0.0), clawGrip, 44, 54.0, 50.0,
-        )
-        sound(f, "glacier.crack", clawGrip, 1.8f, 1.35f)
-        wait(44)
 
         // 5) Weite Totale über Massiv, Nadel und Windungen: Blickpunkt & Strahl liegen vollständig über der Gipfelschulter
         //    und Krone (nie im Berg oder Bergspalt, bei keiner Sichtweite). Erst hier hebt sich ihr Kopf erstmals ins Bild.
@@ -515,7 +515,7 @@ internal object Entrance {
         sound(f, "glacier.crack", near(f, -10.0, 40.0, 80.0), 3f, 0.5f)
         wait(28)
         d.play(NivarisPose.IDLE)
-        d.eyeGlow = 45
+        d.eyeGlow = 64
         sound(f, "nivaris.inhale", revealTo, 2f, 0.55f)
         wait(76)
 
