@@ -88,6 +88,39 @@ class EirholmFight(
         val blocked = ArrayDeque<Long>()
         var lastNearArius = 0L
         var totalDamage = 0f
+
+        /** Seit 1.16.0: höchster gesehener Vorrat (siehe [Preparedness]) und Arius' jüngste Treffer (Tick, Schaden). */
+        var kitGapples = 0
+        var kitPotions = 0
+        val ariusHits = ArrayDeque<Pair<Long, Float>>()
+    }
+
+    /** Merkt sich den höchsten Vorrat des Spielers in diesem Kampf und gibt Arius' Schadensfaktor zurück. */
+    fun prepFactor(player: ServerPlayerEntity): Float {
+        val fi = fighters[player.uuid] ?: return 1f
+        val kit = Preparedness.scan(player)
+        fi.kitGapples = maxOf(fi.kitGapples, kit.gapples)
+        fi.kitPotions = maxOf(fi.kitPotions, kit.potions)
+        return Preparedness.factor(Preparedness.Kit(fi.kitGapples, fi.kitPotions))
+    }
+
+    /**
+     * Grundschaden eines Arius-Treffers nach Vorrat und Kettendeckel ([Preparedness.burstCap]); [scale] ist der
+     * übrige Faktor (Spielerzahl, Konfig). 0, wenn der Deckel in diesem Fenster schon erreicht ist.
+     */
+    private fun ariusBase(player: ServerPlayerEntity, base: Float, scale: Float): Float {
+        val fi = fighters[player.uuid] ?: return base
+        val factor = prepFactor(player)
+        val log = fi.ariusHits
+        while (log.isNotEmpty() && log.first().first <= now - Preparedness.WINDOW) log.removeFirst()
+        val room = Preparedness.burstCap(factor) * BossConfig.damageScale() - log.sumOf { it.second.toDouble() }.toFloat()
+        if (room <= 0.05f) return 0f
+        val perBase = (scale * (1.0 - Damage.reduction(player))).toFloat().coerceAtLeast(0.01f)
+        return minOf(base * factor, room / perBase)
+    }
+
+    private fun noteAriusHit(player: ServerPlayerEntity, dealt: Float) {
+        if (dealt > 0f) fighters[player.uuid]?.ariusHits?.addLast(now to dealt)
     }
 
     val fighters = LinkedHashMap<UUID, Fighter>()
@@ -569,6 +602,8 @@ class EirholmFight(
         }
         updateDuelTarget(active)
         if (phase >= Phase.TEMPLE && phase < Phase.END) scaling.tick(active.size)
+        // Vorrat früh erfassen, bevor im Kampf gegessen und getrunken wird.
+        if (now % 40L == 0L) for (p in active) prepFactor(p)
         cancelAttackTasks()
         director?.step()
         if (ended) return
@@ -845,7 +880,12 @@ class EirholmFight(
         // Seit 1.6.5: Bodenangriffe treffen niemanden, der hoch über der Arena ist (Crix: „hitten dich auch 100 Blöcke über ihm“).
         if (!chasing && player.y - floorY > 12.0) return 0f
         if (phase == Phase.CUT && kind == Damage.Kind.NULL_CUT) cutSurvivors.remove(player.uuid)
-        val dealt = Damage.hit(player, attacker, kind, base, BossConfig.damageFor(scaling.count))
+        val scale = BossConfig.damageFor(scaling.count)
+        val fromArius = attacker is AriusEntity
+        val b = if (fromArius) ariusBase(player, base, scale) else base
+        if (b <= 0f) return 0f
+        val dealt = Damage.hit(player, attacker, kind, b, scale)
+        if (fromArius) noteAriusHit(player, dealt)
         // Frostaufbau wie in Elden Ring (Erfrierung): Atem baut am stärksten auf, Schläge und Aufpralle weniger.
         if (dealt > 0f) {
             val factor = when (kind) {
@@ -855,7 +895,7 @@ class EirholmFight(
                 Damage.Kind.IMPACT -> 1.3f
                 Damage.Kind.NULL_CUT -> 0f
             }
-            dev.henny.hha_arius.gear.Frostbite.add(player, base * factor)
+            dev.henny.hha_arius.gear.Frostbite.add(player, b * factor)
         }
         return dealt
     }
@@ -863,7 +903,10 @@ class EirholmFight(
     /** Treffer, der zu einer Sequenz gehört (darf den gehaltenen Spieler treffen). */
     fun hurtHeld(player: ServerPlayerEntity, base: Float, kind: Damage.Kind = Damage.Kind.IMPACT): Float {
         if (!canSequence(player)) return 0f
-        return Hold.hitting { Damage.hit(player, arius, kind, base, BossConfig.damageFor(scaling.count)) }
+        val scale = BossConfig.damageFor(scaling.count)
+        val b = ariusBase(player, base, scale)
+        if (b <= 0f) return 0f
+        return Hold.hitting { Damage.hit(player, arius, kind, b, scale) }.also { noteAriusHit(player, it) }
     }
 
     /** Darf eine laufende Sequenz diesen Spieler weiter führen (nicht k. o., noch in dieser Arena, Kampf läuft)? */
