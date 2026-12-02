@@ -7,6 +7,7 @@ import dev.henny.hha_arius.boss.AriusEntity
 import dev.henny.hha_arius.boss.AriusForm
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext
 import net.minecraft.client.MinecraftClient
+import net.minecraft.util.math.Vec3d
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -85,15 +86,18 @@ object CounterStance {
 
     /**
      * Die Haltung liest man an ihm selbst: Die Klinge wird von der Wurzel her zu schwarzem Eis, ein weißer Glanz läuft zur Spitze,
-     * Eissplitter lösen sich von der Schneide. Nähte und Augen färbt [dev.henny.hha_arius.client.model.arius.AriusRenderer].
+     * Frost steigt von der Schneide. Nähte und Augen färbt [dev.henny.hha_arius.client.model.arius.AriusRenderer].
+     *
+     * Seit 1.15.16 ohne Quadrate: Die Splittertextur von HHA ist ein deckendes Rauschquadrat. Als Sprite gezeichnet stand sie
+     * als dunkler Kasten mit Farbrauschen über der Scheide (Iai-Konter) und als kreiselnde Kästchen an der Klinge. Punkte
+     * und Höfe sind jetzt weiche runde Sprites; die Splittertextur bleibt nur als Band entlang der sichtbaren Klinge.
      */
     private fun drawStance(d: VfxDraw, e: AriusEntity, t: Float, td: Float) {
         val anchor = BladeAnchors.of(e) ?: return
         val intro = (t / 5f).coerceIn(0f, 1f)
         val pulse = 0.78f + 0.22f * sin(t * 0.62f)
-        if (e.sheathed) {
-            d.billboard(AriusLayers.VFX_SHARD, anchor.sheath, 0.3 * intro, withAlpha(INK, 0.9f * intro))
-            d.billboard(AriusLayers.VFX_GLOW, anchor.sheath, 0.46, withAlpha(ICE, 0.75f * intro * pulse))
+        if (e.sheathed || !anchor.blade) {
+            drawHilt(d, anchor.sheath, t, intro, pulse)
             return
         }
         val axis = anchor.tip.subtract(anchor.base)
@@ -110,9 +114,31 @@ object CounterStance {
             val k = (t * 0.045f + i * 0.2f) % 1f
             val at = anchor.base.lerp(anchor.tip, 0.12 + 0.84 * ((i * 0.37f + 0.1f) % 1f)).add(across.multiply(0.09 * sin(k * 7f + i)))
                 .add(0.0, 0.05 + k * 0.42, 0.0)
-            val fade = (min(k, 1f - k) * 5f).coerceIn(0f, 1f) * intro
-            if (fade > 0.03f) d.billboard(AriusLayers.VFX_SHARD, at, 0.045 * (1f - k * 0.5f), withAlpha(DEEP, 0.95f * fade), (t * 3f + i * 40f).toDouble())
+            frostMote(d, at, 0.07 * (1f - k * 0.5f), (min(k, 1f - k) * 5f).coerceIn(0f, 1f) * intro)
         }
+    }
+
+    /**
+     * Hand am Heft (Iai-Konter, Klinge in der Scheide): ein weicher tiefblauer Hof um den Griff, darin ein eisblaues
+     * Glimmen, das mit dem Ton pulst, und Frost, der vom Heft aufsteigt. Alles rund und weich, nichts Kantiges.
+     */
+    private fun drawHilt(d: VfxDraw, at: Vec3d, t: Float, intro: Float, pulse: Float) {
+        d.billboard(AriusLayers.SNOW, at, 0.5 * intro, withAlpha(INK, 0.65f * intro))
+        d.billboard(AriusLayers.VFX_GLOW, at, 0.9, withAlpha(ICE, 0.85f * intro * pulse))
+        d.billboard(AriusLayers.VFX_GLOW, at, 0.3, withAlpha(HOT, 0.85f * intro * pulse))
+        for (i in 0 until 4) {
+            val k = (t * 0.05f + i * 0.25f) % 1f
+            val ang = i * 1.7 + k * 2.4
+            val p = at.add(0.16 * kotlin.math.cos(ang), 0.05 + k * 0.55, 0.16 * sin(ang))
+            frostMote(d, p, 0.08 * (1f - k * 0.5f), (min(k, 1f - k) * 5f).coerceIn(0f, 1f) * intro)
+        }
+    }
+
+    /** Weicher Frostpunkt: tiefblauer Kern (trägt auf weißem Schnee), eisblauer Saum. */
+    private fun frostMote(d: VfxDraw, at: Vec3d, size: Double, fade: Float) {
+        if (fade <= 0.03f) return
+        d.billboard(AriusLayers.SNOW, at, size, withAlpha(DEEP, 0.85f * fade))
+        d.billboard(AriusLayers.VFX_GLOW, at, size * 1.6, withAlpha(ICE, 0.45f * fade))
     }
 
     /** Ende der Haltung: Ein goldener Schimmer läuft über die Klinge, jetzt darf man. Ohne Fenster bleibt er weiß und leise. */
@@ -122,7 +148,7 @@ object CounterStance {
         val k = (t / RELEASE_TICKS).coerceIn(0f, 1f)
         val a = (1f - k) * (1f - k) * (if (r.open) 1f else 0.45f)
         val col = if (r.open) GOLD else 0xFFFFFFFF.toInt()
-        if (e.sheathed) {
+        if (e.sheathed || !anchor.blade) {
             d.billboard(AriusLayers.VFX_FLARE, anchor.sheath, 0.5, withAlpha(col, a))
             return
         }

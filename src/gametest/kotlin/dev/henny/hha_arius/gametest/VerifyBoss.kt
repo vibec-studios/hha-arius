@@ -80,6 +80,9 @@ class VerifyBoss : FabricClientGameTest {
                     "fx" -> fxGallery()
                     "pace" -> pace()
                     "sandbox" -> sandbox()
+                    "heaven" -> heavenBlows()
+                    "iaidash" -> iaiDash()
+                    "stanceiai" -> stanceIai()
                     else -> log("unknown case $c")
                 }
             } catch (e: IllegalStateException) {
@@ -91,6 +94,170 @@ class VerifyBoss : FabricClientGameTest {
             }
         }
         check(failures.isEmpty()) { "Failed verify cases: $failures" }
+    }
+
+    // --- Himmelshaltung, Iai-Zug, Konterhaltung mit Scheide -----------------------------------------------------------
+
+    /** Arius mitten in den Tempel, Regie still, der Spieler [dist] Blöcke vor ihm mit Blick auf ihn. */
+    private fun VerifyKit.stagedDuel(dist: Double, pitch: Float = 8f) {
+        server { srv ->
+            val f = checkNotNull(fight())
+            f.startDirector(script { while (true) yield(Unit) })
+            f.calls.reset()
+            val a = f.arius!!
+            val c = f.arenaCenter
+            val start = Vec3d(c.x, f.floorY, c.z)
+            f.place(a, start)
+            a.sheathed = false
+            a.play(AriusPose.IDLE)
+            val stand = f.clampToArena(start.add(dist, 0.0, 1.5), 2.0)
+            f.face(a, stand)
+            val yaw = (Math.toDegrees(atan2(start.z - stand.z, start.x - stand.x)) - 90.0).toFloat()
+            val p = player(srv)
+            p.teleport(f.world, stand.x, f.floorY, stand.z, emptySet(), yaw, pitch, false)
+            p.velocity = Vec3d.ZERO
+        }
+        tick(10)
+    }
+
+    /**
+     * Feste Beobachterkamera (unsichtbarer Rüstungsständer, HUD aus) bei [at] mit Blick auf [look]; null schaltet zurück
+     * auf den Spieler. So sieht man Arius frei von der Seite, ohne dass Spieler, Hand und HUD ihn verdecken.
+     */
+    private fun VerifyKit.observe(at: Vec3d?, look: Vec3d = Vec3d.ZERO) {
+        server { fight()?.world?.let { w -> w.iterateEntities().filter { it.commandTags.contains("arius_verify_cam") }.toList().forEach { it.discard() } } }
+        if (at == null) {
+            client { c -> c.setCameraEntity(c.player); c.options.hudHidden = false }
+            return
+        }
+        val id = server { srv ->
+            val f = checkNotNull(fight())
+            val s = net.minecraft.entity.decoration.ArmorStandEntity(f.world, at.x, at.y, at.z)
+            s.isInvisible = true
+            s.setNoGravity(true)
+            s.addCommandTag("arius_verify_cam")
+            val dx = look.x - at.x
+            val dz = look.z - at.z
+            val yaw = (Math.toDegrees(atan2(dz, dx)) - 90.0).toFloat()
+            val pitch = (-Math.toDegrees(atan2(look.y - (at.y + s.standingEyeHeight), sqrt(dx * dx + dz * dz)))).toFloat()
+            s.refreshPositionAndAngles(at.x, at.y, at.z, yaw, pitch)
+            s.headYaw = yaw
+            f.world.spawnEntity(s)
+            s.id
+        }
+        tick(3)
+        client { c -> c.world?.getEntityById(id)?.let { c.setCameraEntity(it) }; c.options.hudHidden = true }
+        tick(1)
+    }
+
+    /** Läuft [move] als einzige Regie und macht alle [every] Ticks ein Bild, bis [ticks] vorbei sind. */
+    private fun VerifyKit.filmMove(name: String, ticks: Int, every: Int, follow: Boolean, move: (EirholmFight) -> Script, each: (Int) -> Unit = {}) {
+        server { val f = checkNotNull(fight()); val m = move(f); f.startDirector(script { yieldAll(m); while (true) yield(Unit) }) }
+        var n = 0
+        for (t in 0 until ticks) {
+            if (follow) lookAtArius()
+            each(t)
+            if (t % every == 0) shot("${name}_%02d".format(n++), 0.5f)
+            tick(1)
+        }
+    }
+
+    /**
+     * Himmelshaltung: Himmelshieb aus Spielersicht (nah, wie im Kampf) und von schräg oben, dazu der Gletscherstoß.
+     * Ansage und Trefferform müssen dieselbe sein.
+     */
+    private fun VerifyKit.heavenBlows() {
+        temple()
+        waitUntil(400, 1) { server { fight()?.moves?.acting == false } }
+        stagedDuel(4.5)
+        // Wie im Kampf: erst der angesagte Wechsel in die Himmelshaltung (privat, daher per Reflexion), dann der Hieb.
+        val shift = dev.henny.hha_arius.boss.AriusMoves::class.java.getDeclaredMethod("shiftStance", dev.henny.hha_arius.boss.AriusMoves.Stance::class.java)
+            .also { it.isAccessible = true }
+        filmMove("heaven_cleave_near", 56, 2, true, { f ->
+            @Suppress("UNCHECKED_CAST")
+            val turn = shift.invoke(f.moves, dev.henny.hha_arius.boss.AriusMoves.Stance.HEAVEN) as Script
+            script { yieldAll(turn); yieldAll(f.moves.heavenCleave(false, false)) }
+        })
+        stagedDuel(4.5)
+        val (ha, hp) = server { srv -> fight()!!.arius!!.entityPos to player(srv).entityPos }
+        // Von schräg hinten und oben über Arius: Bahn und Spieler im Bild.
+        observe(ha.add(ha.subtract(hp).normalize().multiply(5.0)).add(1.5, 4.5, 1.5), hp)
+        filmMove("heaven_cleave_side", 40, 3, false, { it.moves.heavenCleave(false, false) })
+        observe(null)
+        stagedDuel(4.5)
+        filmMove("heaven_stab_near", 60, 3, true, { it.moves.stabGround() })
+    }
+
+    /**
+     * Iai-Zug: Die geduckte Ziehhaltung steht still (kein Gleiten), der Zug ist ein schneller Schnitt durch die Bahn, am
+     * Ende ist die Klinge draußen; erst danach geht sie in die Scheide. Dazu die Beinarbeit in der Scheidenhaltung.
+     */
+    private fun VerifyKit.iaiDash() {
+        temple()
+        waitUntil(400, 1) { server { fight()?.moves?.acting == false } }
+        server { fight()?.moves?.resetStance(dev.henny.hha_arius.boss.AriusMoves.Stance.SHEATH, 10000) }
+        stagedDuel(9.0)
+        // Seitlich zur Bahn, auf halber Strecke, etwas erhöht: Haltung, Zug, Endhaltung und Einstecken im Bild.
+        val (da, dp) = server { srv -> fight()!!.arius!!.entityPos to player(srv).entityPos }
+        val mid = da.lerp(dp, 0.6)
+        val sideDir = dp.subtract(da).normalize().let { Vec3d(-it.z, 0.0, it.x) }
+        observe(mid.add(sideDir.multiply(8.0)).add(0.0, 0.6, 0.0), mid.add(0.0, 1.0, 0.0))
+        var last: Vec3d? = null
+        var slide = 0
+        var drawTick = -1
+        var hitTick = -1
+        val hp0 = server { srv -> player(srv).health }
+        godMode = false
+        filmMove("iai_dash", 70, 1, true, { it.moves.iaiDraw(false, 1) }) { t ->
+            val (pos, pose, sheathed) = server { fight()!!.arius!!.let { Triple(it.entityPos, it.pose, it.sheathed) } }
+            val moved = last?.let { sqrt(it.squaredDistanceTo(pos)) } ?: 0.0
+            if (pose == AriusPose.IAI_STANCE && moved > 0.01) slide++
+            if (pose == AriusPose.IAI_DRAW && drawTick < 0) drawTick = t
+            val hp = server { srv -> player(srv).health }
+            if (hitTick < 0 && hp < hp0) hitTick = t
+            server { srv -> player(srv).let { if (it.health < 6f) it.health = it.maxHealth } }
+            log("iaidash t=$t pose=$pose sheathed=$sheathed moved=%.2f".format(moved))
+            last = pos
+        }
+        godMode = true
+        observe(null)
+        log("iaidash: draw at t=$drawTick, player hit at t=$hitTick, ticks sliding in IAI_STANCE=$slide")
+        // Beinarbeit in der Scheidenhaltung: steht er geduckt, gleitet er nicht.
+        last = null
+        slide = 0
+        server { val f = checkNotNull(fight()); val m = f.moves; f.startDirector(script { with(m) { footwork(20, false) }; while (true) yield(Unit) }) }
+        server { fight()!!.arius!!.play(AriusPose.IAI_STANCE) }
+        for (t in 0 until 24) {
+            val (pos, pose) = server { fight()!!.arius!!.let { it.entityPos to it.pose } }
+            val moved = last?.let { sqrt(it.squaredDistanceTo(pos)) } ?: 0.0
+            if (pose == AriusPose.IAI_STANCE && moved > 0.01) slide++
+            last = pos
+            tick(1)
+        }
+        log("iaidash: footwork in sheath stance, ticks sliding in IAI_STANCE=$slide")
+        check(slide == 0) { "Arius slides in IAI_STANCE during footwork ($slide ticks)" }
+    }
+
+    /** Konterhaltung mit eingesteckter Klinge (Iai-Konter): Bilder nah und halbnah. */
+    private fun VerifyKit.stanceIai() {
+        temple()
+        waitUntil(400, 1) { server { fight()?.moves?.acting == false } }
+        fun closeCam() {
+            val (a, p) = server { srv -> fight()!!.arius!!.entityPos to player(srv).entityPos }
+            val toP = p.subtract(a).normalize()
+            val side = Vec3d(-toP.z, 0.0, toP.x)
+            observe(a.add(toP.multiply(2.4)).add(side.multiply(1.6)).add(0.0, -0.2, 0.0), a.add(0.0, 1.3, 0.0))
+        }
+        stagedDuel(4.0)
+        filmMove("stance_iai_near", 40, 4, true, { it.moves.iaiCounter(false) })
+        stagedDuel(4.0)
+        closeCam()
+        filmMove("stance_iai_close", 30, 3, false, { it.moves.iaiCounter(false) })
+        observe(null)
+        stagedDuel(4.0)
+        closeCam()
+        filmMove("stance_guard_close", 30, 3, false, { it.moves.guard(false, false) })
+        observe(null)
     }
 
     // --- Sandbox (/arius sandbox, /arius attack) ---------------------------------------------------------------------

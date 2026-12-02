@@ -29,14 +29,15 @@ import kotlin.math.sin
 
 /** Lage von Klinge und Scheide je Arius (Weltkoordinaten), vom Renderer jedes Bild geschrieben. */
 object BladeAnchors {
-    class Anchor(val base: Vec3d, val tip: Vec3d, val sheath: Vec3d, val time: Long)
+    /** [blade]: Liegt die Klinge gerade sichtbar in der Hand (sonst steckt sie oder die Hand ruht am Heft)? */
+    class Anchor(val base: Vec3d, val tip: Vec3d, val sheath: Vec3d, val time: Long, val blade: Boolean = true)
 
     private val map = HashMap<Int, Anchor>()
 
-    fun record(id: Int, base: Vec3d, tip: Vec3d, sheath: Vec3d) {
+    fun record(id: Int, base: Vec3d, tip: Vec3d, sheath: Vec3d, blade: Boolean = true) {
         val world = MinecraftClient.getInstance().world ?: return
         if (map.size > 32) map.clear()
-        map[id] = Anchor(base, tip, sheath, world.time)
+        map[id] = Anchor(base, tip, sheath, world.time, blade)
     }
 
     /** Frische Lage (höchstens eine halbe Sekunde alt) oder null. */

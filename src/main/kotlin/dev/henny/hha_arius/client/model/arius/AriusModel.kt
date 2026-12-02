@@ -359,6 +359,9 @@ class AriusModel(root: ModelPart) : EntityModel<AriusRenderState>(root) {
         var snapshotHidden: IntArray = IntArray(0)
         var lastSheathed = false
         var drawOnRise = false
+        /** Seit 1.15.16: Lag die Klinge beim letzten Bild in der Hand? Dann steckt die Iai-Haltung sie erst am Heft ein. */
+        var lastHand = false
+        var sheatheOnStance = false
         var time = Float.NaN
         var sheath = 0f
         var open = 0f
@@ -841,8 +844,13 @@ class AriusModel(root: ModelPart) : EntityModel<AriusRenderState>(root) {
     /** Wie lange eine Pose läuft, bis sie in ihrer Endhaltung steht (Ersatz, wenn kein Merkwert da ist). */
     private fun settled(pose: Int, w: Float): Float = w + max(recoverOf(pose), 14f) + 10f
 
+    /** Die Iai-Haltung erreicht die Hand am Heft in 10 Ticks (weich); kurz davor gleitet die Klinge in die Scheide. */
+    private val SHEATHE_AT = 8f
+
     private fun inHand(pose: Int, t: Float, w: Float, sheathed: Boolean, m: Memory): Boolean = when (pose) {
-        AriusPose.IAI_STANCE -> false
+        // Seit 1.15.16: Aus einer Haltung mit gezogener Klinge (Iai-Zug) springt sie nicht in die Scheide, sondern bleibt
+        // in der Hand, bis die Hand am Heft über der Schulter ankommt.
+        AriusPose.IAI_STANCE -> m.sheatheOnStance && t < SHEATHE_AT
         AriusPose.IAI_DRAW -> t >= w * 0.4f
         AriusPose.KNEEL -> true
         AriusPose.RISE -> if (m.drawOnRise) t >= w * 0.62f else true
@@ -883,6 +891,7 @@ class AriusModel(root: ModelPart) : EntityModel<AriusRenderState>(root) {
                 m.snapshot = null
             }
             m.drawOnRise = pose == AriusPose.RISE && m.lastSheathed
+            m.sheatheOnStance = pose == AriusPose.IAI_STANCE && m.lastHand
             m.changedAge = state.poseChangedAge
         }
         m.lastSheathed = state.sheathed
@@ -925,6 +934,7 @@ class AriusModel(root: ModelPart) : EntityModel<AriusRenderState>(root) {
         for (p in formAll) p.visible = true
         for (p in formParts[MathHelper.clamp(state.form, 0, 2)]) p.visible = false
         val hand = inHand(pose, t, w, state.sheathed, m)
+        m.lastHand = hand
         val ice = AriusBlade.hasIce(state.blade)
         solvane.visible = hand && (state.blade == AriusBlade.HELD || ice)
         sheathHilt.visible = (!hand && state.blade == AriusBlade.HELD) || AriusBlade.hasSheathedSolvane(state.blade)

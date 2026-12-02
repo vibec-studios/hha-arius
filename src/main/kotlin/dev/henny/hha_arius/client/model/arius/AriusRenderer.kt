@@ -127,7 +127,8 @@ class AriusRenderer(context: EntityRendererFactory.Context) :
         for (p in sheath) p.applyTransform(matrices)
         val mouth = world(matrices.peek().positionMatrix.transformPosition(Vector3f(0f, 0f, 0f)))
         matrices.pop()
-        BladeAnchors.record(state.entityId, base, tip, mouth)
+        // Seit 1.15.16: Ob die Klinge wirklich in der Hand zu sehen ist (Iai-Haltung: Hand am Heft, Klinge verborgen).
+        BladeAnchors.record(state.entityId, base, tip, mouth, blade.last().visible)
         if (MaceSwingClient.watches(state.entityId)) {
             val arm = armChain ?: chainTo(ARM_L)?.also { armChain = it } ?: return
             val fist = fistChain ?: chainTo(FIST_L)?.also { fistChain = it } ?: return
