@@ -943,9 +943,9 @@ class Scenes(private val f: EirholmFight) {
         // Eis und Fels geprüft (rechts, zurück, hoch): Ein Weg durch die Eissäulen am Landeplatz würde die Kamera sonst
         // ruckartig nach oben drücken.
         fun airSide(k: Int, right: Double, back: Double, up: Double): Vec3d {
-            val s = (k / airTicks.toDouble()).let { it * it * (3.0 - 2.0 * it) }
+            val s = (k / airTicks.toDouble()).let { 1.0 - (1.0 - it) * (1.0 - it) * (1.0 - it) }
             val q = hitQ + k * 0.91
-            // Die Kamera bleibt tief neben ihrer Brust und neigt nur den Blick zum Geschleuderten hinauf (kein Hochreißen).
+            // Die Kamera bleibt auf Höhe ihrer Brust, fährt seitlich weit genug zurück, dass Geschleuderter und Drachin zugleich ins Bild passen.
             val chest = spine(q)[NivarisShape.FORE_GLIED].add(0.0, 1.2, 0.0)
             return chest.add(rightAt(q).multiply(hitSide.x + (right - hitSide.x) * s))
                 .subtract(headingAt(q).multiply(back * s)).add(0.0, 1.5 + (up - 1.5) * s, 0.0)
@@ -953,8 +953,8 @@ class Scenes(private val f: EirholmFight) {
         fun airBlocked(p: Vec3d): Boolean = doubleArrayOf(-1.2, 0.0, 1.2).any { dx ->
             doubleArrayOf(-1.2, 0.0, 1.2).any { dz -> CineSafety.solid(f.world, f.origin, p.add(dx, 0.0, dz)) || CineSafety.solid(f.world, f.origin, p.add(dx, -1.0, dz)) }
         }
-        val airPath = listOf(doubleArrayOf(12.0, 2.0, 3.0), doubleArrayOf(8.0, 6.0, 5.0), doubleArrayOf(6.0, 9.0, 7.0), doubleArrayOf(4.0, 11.0, 9.0))
-            .firstOrNull { (r, b, u) -> (0..airTicks step 2).none { airBlocked(airSide(it, r, b, u)) } } ?: doubleArrayOf(4.0, 11.0, 9.0)
+        val airPath = listOf(doubleArrayOf(17.0, 2.0, 5.0), doubleArrayOf(14.0, 6.0, 6.0), doubleArrayOf(11.0, 9.0, 8.0), doubleArrayOf(8.0, 12.0, 10.0))
+            .firstOrNull { (r, b, u) -> (0..airTicks step 2).none { airBlocked(airSide(it, r, b, u)) } } ?: doubleArrayOf(8.0, 12.0, 10.0)
         fun airCamAt(step: Int): Vec3d {
             val k = step.coerceIn(0, airTicks)
             val side = airSide(k, airPath[0], airPath[1], airPath[2])
@@ -967,7 +967,7 @@ class Scenes(private val f: EirholmFight) {
             val positions = launch.indices.map { ballistic(launch[it], catches[it], t, airTicks, 0.08) }
             frame(hitQ + t * 0.91, grip = ((t - airTicks + 5) / 5f).coerceIn(0f, 1f), positions = positions)
             // Drive post-ram flight camera on the same MotionClient timeline as CarryFrameS2C (zero unbuffered lookAt wobble).
-            val fov = 53.0 + 9.0 * (t / airTicks.toDouble()).let { it * it * (3.0 - 2.0 * it) }
+            val fov = 53.0 + 11.0 * kotlin.math.sin(PI * (t / airTicks.toDouble()).coerceAtMost(0.5)) - 2.0 * (t / airTicks.toDouble())
             scene.track(airCamAt(t), airCamAt(minOf(t + 1, airTicks)), airLookAt(t), airLookAt(minOf(t + 1, airTicks)), fov)
             yield(Unit)
         }
