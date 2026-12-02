@@ -37,7 +37,7 @@ PREVIEW_EYES = os.environ.get('ARIUS_EYES', '') == '1'
 SKIN = rgb('#6e4436', '#a7725d', '#d4a289', '#ecc3a8', '#fadfcb')
 HAIR_D = rgb('#4a505f', '#7a8091', '#afb4c2', '#d8dbe3', '#f2f3f6', '#ffffff')       # weiß, leicht wirr
 HAIR_W = rgb('#1f2433', '#4b536a', '#8890a7', '#c0c7d7', '#e4e8f1', '#f6f8fd')       # kühles Grauweiß, dunkle Strähnen
-COAT = rgb('#0d0e13', '#17191f', '#22252d', '#2f323c', '#40444f', '#565b68')         # Anthrazit
+COAT = rgb('#080b15', '#0f1524', '#182136', '#232f4b', '#334263', '#4a5b80')         # Nachtblau (seit 1.17, vorher Anthrazit)
 LINING = rgb('#0f1828', '#182640', '#24395e', '#325080', '#476ba0')                   # Stahlblau (Innenlage)
 ARMOR = rgb('#0a0d14', '#141a25', '#1f2737', '#2d384d', '#41506b', '#61728f')         # Anthrazit mit Stahlblau
 GOLD = rgb('#30220f', '#56421f', '#7f6534', '#a88b55', '#cbb27f', '#e8dab4')          # Altgold
@@ -161,17 +161,26 @@ def plate(seed=0, base=0.5, trim_top=0, trim_bottom=1, seam=True, star=None, big
 
 
 def hair_paint(seed=0, base=0.62, tips=False):
-    """Haar in Strähnen: helle Bahnen, dunkle Fugen; die weiße Form bekommt kühleres Grau und tiefere Strähnenschatten."""
+    """Haar in Strähnen (seit 1.17 klarer): senkrechte Bahnen zwei Texel breit mit dunkler Fuge, oben ein heller
+    Glanzring, die Spitzen kühler und dunkler; die weiße Form bekommt kühleres Grau und tiefere Strähnenschatten."""
     def paint(face, x, y, w, h):
         white = MODE == 'white'
         pal = HAIR_W if white else HAIR_D
-        v = base + LIGHT[face] * 1.2 + 0.11 * math.sin(x * 1.9 + y * 0.5 + seed) + (speckle(x, y, seed) - 0.5) * 0.08
+        v = base + LIGHT[face] * 1.2 + (speckle(x, y, seed) - 0.5) * 0.06
         if face in SIDES:
             v += (0.5 - y / max(h - 1, 1)) * 0.16
-        if (x * 3 + y + seed) % 5 == 0:
-            v -= 0.28 if white else 0.17                     # Strähnenschatten
-        if tips and face in SIDES and y == h - 1:
-            v -= 0.12
+            lane = (x + (seed % 3)) % 3                      # Strähnenbahn: 2 Texel Haar, 1 Texel Fuge
+            if lane == 2 and (y + seed) % 4 != 0:
+                v -= 0.24 if white else 0.18
+            elif lane == 0:
+                v += 0.05
+            if y == 1 and h >= 4 and lane != 2:
+                v += 0.12                                     # Glanzring
+        else:
+            if (x * 2 + y + seed) % 4 == 0:
+                v -= 0.2 if white else 0.14                   # Scheitelfugen auf Deck- und Unterseite
+        if tips and face in SIDES and y >= h - 2:
+            v -= 0.1 + 0.06 * (y - (h - 2))
         return ramp(pal, v)
     return by_mode(paint, paint)
 
@@ -558,6 +567,10 @@ def head_part():
         # Hinterkopf: Spitzen fallen nach hinten unten
         lock('tuft_9', (-2.2, -5.0, 3.9), (-24, 0, 10), 2, 3, 20),
         lock('tuft_10', (2.2, -5.0, 3.9), (-24, 0, -10), 2, 3, 21),
+        # Seit 1.17: drei flache, nach hinten gestrichene Spitzen auf dem Scheitel (kantig, kein Puschel)
+        tuft('crown_0', (-1.8, -10.4, 1.6), (-84, 0, 16), w=2, l=3, d=2, seed=23),
+        tuft('crown_1', (1.6, -10.4, 2.0), (-86, 0, -14), w=2, l=3, d=2, seed=25),
+        tuft('crown_2', (0.0, -10.2, 3.0), (-96, 0, 0), w=3, l=3, d=2, seed=27),
     ]
     # Seit 1.8.0 (Crix: „der runde Kopf passt nicht“): kein Wirbel mehr hinten oben, flache Kappe statt gestufter
     # Scheitel, Seitenhaar als volle Flächen – der Kopf wirkt kantig wie ein Block; im Renderer zusätzlich 1,2× größer.
