@@ -58,7 +58,30 @@ class VerifyDragon : FabricClientGameTest {
             // Rammstoß, Wurf, Fang und Steigflug mit Arius' Aufsprung allein (Scenes.testPickupFlight), dichte Bilder.
             startFull()
             server { fight()?.let { f -> f.startDirector(f.scenes.testPickupFlight()) } }
-            film("carry", 900, 3)
+            var paws = false
+            var i = 0
+            var t = 0
+            while (t < 900) {
+                shot("carry_%03d".format(i++))
+                tick(3)
+                t += 3
+                // Sobald sie im Horst liegt (noch auf der vom Server geführten Bahn): Pfoten aus der Nähe.
+                val lying = server {
+                    val f = fight()
+                    val d = f?.nivaris
+                    d != null && !d.flying && d.pose == dev.henny.hha_arius.boss.NivarisPose.LIE_DOWN &&
+                        d.entityPos.squaredDistanceTo(f.abs(Vec3d.of(dev.henny.hha_arius.arena.ArenaLayout.AERIE))) < 64.0
+                }
+                if (!paws && lying) {
+                    paws = true
+                    for ((n, angle) in listOf(4, 0, 4, 1).withIndex()) {
+                        poseSideCam(Vec3d.ZERO, angle)
+                        tick(2)
+                        shot("carry_paws_$n")
+                    }
+                }
+            }
+            log("carry: $i frames, paws=$paws")
             stopFight()
         }
         if ("feet" in scenes) {

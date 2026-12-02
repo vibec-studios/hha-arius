@@ -939,12 +939,25 @@ class Scenes(private val f: EirholmFight) {
             val settle = ((k - (airTicks - 10)) / 10.0).coerceIn(0.0, 1.0).let { it * it * (3.0 - 2.0 * it) }
             return airCenter(k).lerp(catchAim, settle)
         }
-        fun airCamAt(step: Int): Vec3d {
-            val k = step.coerceIn(0, airTicks)
+        // Seitlich mitfahrend, mit dem Wurf weiter zurück und höher, damit beide ins Bild passen. Der Weg wird vorab gegen
+        // Eis und Fels geprüft (rechts, zurück, hoch): Ein Weg durch die Eissäulen am Landeplatz würde die Kamera sonst
+        // ruckartig nach oben drücken.
+        fun airSide(k: Int, right: Double, back: Double, up: Double): Vec3d {
             val s = (k / airTicks.toDouble()).let { it * it * (3.0 - 2.0 * it) }
             val q = hitQ + k * 0.91
-            // Seitlich mitfahrend, mit dem Wurf weiter zurück, damit beide ins Bild passen.
-            val side = airCenter(k).add(rightAt(q).multiply(8.0 + 7.0 * s)).subtract(headingAt(q).multiply(1.5)).add(0.0, 1.0 + 1.5 * s, 0.0)
+            // Die Kamera bleibt tief neben ihrer Brust und neigt nur den Blick zum Geschleuderten hinauf (kein Hochreißen).
+            val chest = spine(q)[NivarisShape.FORE_GLIED].add(0.0, 1.2, 0.0)
+            return chest.add(rightAt(q).multiply(hitSide.x + (right - hitSide.x) * s))
+                .subtract(headingAt(q).multiply(back * s)).add(0.0, 1.5 + (up - 1.5) * s, 0.0)
+        }
+        fun airBlocked(p: Vec3d): Boolean = doubleArrayOf(-1.2, 0.0, 1.2).any { dx ->
+            doubleArrayOf(-1.2, 0.0, 1.2).any { dz -> CineSafety.solid(f.world, f.origin, p.add(dx, 0.0, dz)) || CineSafety.solid(f.world, f.origin, p.add(dx, -1.0, dz)) }
+        }
+        val airPath = listOf(doubleArrayOf(12.0, 2.0, 3.0), doubleArrayOf(8.0, 6.0, 5.0), doubleArrayOf(6.0, 9.0, 7.0), doubleArrayOf(4.0, 11.0, 9.0))
+            .firstOrNull { (r, b, u) -> (0..airTicks step 2).none { airBlocked(airSide(it, r, b, u)) } } ?: doubleArrayOf(4.0, 11.0, 9.0)
+        fun airCamAt(step: Int): Vec3d {
+            val k = step.coerceIn(0, airTicks)
+            val side = airSide(k, airPath[0], airPath[1], airPath[2])
             val from = ((6 - k) / 6.0).coerceIn(0.0, 1.0)
             val into = ((k - (airTicks - 10)) / 10.0).coerceIn(0.0, 1.0).let { it * it * (3.0 - 2.0 * it) }
             return side.lerp(airCamStart, from * from).lerp(catchCam, into)
