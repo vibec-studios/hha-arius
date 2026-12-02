@@ -160,7 +160,7 @@ class SpellWheelScreen(private val key: KeyBinding) : Screen(Text.translatable("
                 val (ix, iy) = polar(cx, cy, (INNER + OUTER) / 2.0, mid)
                 val left = ArtClient.cooldownLeft(spell)
                 val size = if (hoverSpell == spell) 26 else 22
-                val tint = if (left > 0) 0x80FFFFFF.toInt() else -1
+                val tint = if (left > 0) 0xFF8C9EB5.toInt() else -1
                 context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, ArtClient.icon(spell.key), ix - size / 2, iy - size / 2, size, size, tint)
                 if (spell == ArtClient.selected) frame(context, ix - 14, iy - 14, ix + 14, iy + 14, 0x90FFFFFF.toInt())
                 if (left > 0) {
@@ -187,11 +187,11 @@ class SpellWheelScreen(private val key: KeyBinding) : Screen(Text.translatable("
         for (spell in buffs) {
             val hot = mouseX in x until x + w && mouseY in y - 2 until y + 24
             if (hot) hoverBuff = spell
-            val color = if (spell == Spell.FULL_POT) 0xFFE7B95A.toInt() else 0xFF8FB8E8.toInt()
+            val color = if (spell == Spell.FULL_POT) 0xFFD6F2FF.toInt() else 0xFF8FB8E8.toInt()
             context.fill(x, y - 2, x + w, y + 24, if (hot) Ui.alpha(color, 0.45f) else 0xB00B0B0E.toInt())
             frame(context, x, y - 2, x + w, y + 24, if (spell == ArtClient.selected) 0xC0FFFFFF.toInt() else 0x50FFFFFF)
             val left = ArtClient.cooldownLeft(spell)
-            context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, ArtClient.icon(spell.key), x + 3, y + 1, 18, 18, if (left > 0) 0x80FFFFFF.toInt() else -1)
+            context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, ArtClient.icon(spell.key), x + 3, y + 1, 18, 18, if (left > 0) 0xFF8C9EB5.toInt() else -1)
             val name = Text.translatable("hha_arius.spell.${spell.key}")
             context.drawText(textRenderer, name, x + 24, y + 2, if (hot) Ui.TEXT else Ui.MUTED, true)
             val sub = if (left > 0) String.format("%.0f s", Math.ceil(left / 20.0)) else "${ArtClient.costs[spell.ordinal]} ✦"
