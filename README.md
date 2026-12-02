@@ -91,6 +91,10 @@ Armour, gauntlets and Solvane share one resource, **frost resonance**. It rechar
 with the full set) and grows through skilled hits. `/hhaarius test` (OP) gives infinite resonance and short cooldowns to
 try every technique without enemies. Full design and numbers: `docs/AUSRUESTUNG.md` (German).
 
+### New in 1.16.1
+
+- **Arius can kill you again:** the per-3-second damage limit from 1.16.0 was far too protective. It is now about twice as high, so Arius can kill you and pop your totem like a boss should, just not erase you from full health in a single instant. The supply-based damage factor stays.
+
 ### New in 1.16.0
 
 - **Arius reads your supplies:** his damage now depends on what you bring. Without potions and with fewer than 40 golden apples (pearls, wind charges, golden carrots) he hits clearly softer (about 0.74×). Stacks of golden apples with one or two potions sit around 0.86×. With 40+ golden apples **and** 5+ different potion effects he hits harder (1.2×). Potions in shulker boxes and bundles count, and so do effects you already drank. Eating during the fight does not lower it. Solvane is unchanged.

@@ -68,10 +68,11 @@ object Preparedness {
     }
 
     /**
-     * Höchstschaden (nach Rüstung) aller Arius-Treffer an einem Spieler in [WINDOW] Ticks: So kann keine Kette aus
-     * Schlägen und Strafkombo einen ausgerüsteten Spieler aus vollem Leben ins Totem schieben.
+     * Höchstschaden (nach Rüstung) aller Arius-Treffer an einem Spieler in [WINDOW] Ticks. Seit 1.16.1 bewusst hoch
+     * (Crix: „er darf mich schon noch töten und mein Totem poppen, es ist ja ein Boss“): Er kann jeden töten, nur nicht
+     * in einem Augenblick aus vollem Leben. Etwa 16 (leicht), 19 (mittel) und 26 (voll ausgerüstet) Lebenspunkte.
      */
-    fun burstCap(factor: Float): Float = 11f * factor
+    fun burstCap(factor: Float): Float = 22f * factor
 
     const val WINDOW = 60L
 }
