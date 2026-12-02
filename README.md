@@ -91,6 +91,14 @@ Armour, gauntlets and Solvane share one resource, **frost resonance**. It rechar
 with the full set) and grows through skilled hits. `/hhaarius test` (OP) gives infinite resonance and short cooldowns to
 try every technique without enemies. Full design and numbers: `docs/AUSRUESTUNG.md` (German).
 
+### New in 1.17.0
+
+- **New cooldown icons:** every ability icon except the leggings' Dragon Tail is redrawn with clear silhouettes, a clean outline and only frost white, ice blue and navy. Yang icons stay white, and the potion buff is a frost elixir instead of a red bottle.
+- **Gauntlet spell cooldowns:** the spell icons are no longer squashed to 9 to 11 pixels and half transparent. They show at full size in a dark frame, with a darkening sweep, a recharge bar and readable seconds.
+- **New item textures:** Echo of the Sanctum, the Seal, both smithing templates, the Frost Reservoir (fill levels still work), Heartfrost and the White Dragon Scale.
+- **Refined Solvane:** the longsword keeps its design, with a cleaner blade edge and fuller, a thicker cross-guard centre, a navy grip with gold wire, an ice stone in the pommel and a bolder inventory icon. Arius' own Solvane matches it again, and the gold inlay now sits at the hilt instead of in the middle of the blade.
+- **Arius and the gauntlets:** Arius' coat is deep navy with stranded, shining hair. The gauntlets trade the bulky gold for navy steel, with gold left on the rim and the yang sun.
+
 ### New in 1.16.1
 
 - **Arius can kill you again:** the per-3-second damage limit from 1.16.0 was far too protective. It is now about twice as high, so Arius can kill you and pop your totem like a boss should, just not erase you from full health in a single instant. The supply-based damage factor stays.
