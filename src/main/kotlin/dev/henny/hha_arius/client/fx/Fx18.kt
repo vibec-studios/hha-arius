@@ -195,7 +195,7 @@ class RageAuraFx(private val e: Entity, life: Int) : AriusFx(life) {
 
 /**
  * Windschritt (seit 1.8.0): weiße Geschwindigkeitslinien entlang der Bahn und fünf verblassende Nachbilder als
- * leuchtende Schattenrisse (Kopf, Rumpf, Mantel), die von hinten nach vorn erlöschen.
+ * weiche Frostschleier, die von hinten nach vorn erlöschen.
  */
 class DashStreakFx(private val from: Vec3d, private val to: Vec3d, life: Int) : AriusFx(life) {
     override fun render(d: VfxDraw, matrices: MatrixStack, t: Float) {
@@ -213,12 +213,12 @@ class DashStreakFx(private val from: Vec3d, private val to: Vec3d, life: Int) : 
             val p = from.lerp(to, f)
             val kk = (k * (0.3f + 0.7f * f.toFloat()) - (1f - f.toFloat()) * t / life).coerceIn(0f, 1f)
             if (kk <= 0.02f) continue
-            val sil = withAlpha(0xFF1D4F76.toInt(), 0.48f * kk)
-            val col = withAlpha(0xFFDDF2FF.toInt(), 0.52f * kk)
-            d.box(AriusLayers.INK, p.add(0.0, 1.2, 0.0), side.multiply(0.32), UPV.multiply(0.47), dir.multiply(0.15), sil)
-            d.box(AriusLayers.VFX_GLOW, p.add(0.0, 1.2, 0.0), side.multiply(0.3), UPV.multiply(0.45), dir.multiply(0.14), col)
-            d.box(AriusLayers.VFX_GLOW, p.add(0.0, 1.9, 0.0), side.multiply(0.16), UPV.multiply(0.17), dir.multiply(0.16), col)
-            d.box(AriusLayers.VFX_GLOW, p.add(0.0, 0.45, 0.0), side.multiply(0.24), UPV.multiply(0.42), dir.multiply(0.12), withAlpha(0xFFDDF2FF.toInt(), 0.3f * kk))
+            // Seit 1.16.0 weiche Schattenrisse statt leuchtender Kästen (Crix: „manchmal einfach ein Kasten mit komischen
+            // Farben“): ein zur Kamera gedrehter Frostschleier von den Füßen bis zum Kopf, ein Schein auf Brusthöhe.
+            d.band(VfxLayers.GLOW_ADD, p.add(0.0, 0.15, 0.0), p.add(0.0, 2.0, 0.0), d.camRight, 0.34,
+                withAlpha(0xFFBFE8FF.toInt(), 0.32f * kk), withAlpha(0xFFE8F6FF.toInt(), 0.05f * kk))
+            d.billboard(VfxLayers.GLOW_ADD, p.add(0.0, 1.25, 0.0), 1.5, withAlpha(0xFF9FD4FF.toInt(), 0.28f * kk))
+            d.billboard(VfxLayers.GLOW_ADD, p.add(0.0, 1.85, 0.0), 0.7, withAlpha(0xFFE8F6FF.toInt(), 0.3f * kk))
         }
     }
 }
