@@ -567,8 +567,8 @@ class Scenes(private val f: EirholmFight) {
      * rechts die Frostglasur der freigelegten Schnittflächen mit ihrem neuen Zustand. Seit 1.15.16 (Spieler: „das Innere,
      * das gespalten wird, sieht stellenweise komisch aus“): Jeder feste Block, der seitlich an den Spalt grenzt (außer der
      * obersten, begehbaren Lage), wird zu Packeis mit großen Blaueis-Flecken, statt Gesteinsstreifen, Kettenreste, Laternen
-     * und Höhlenanschnitte zu zeigen; Boden und Absätze der Kluft liegen unter frischem Schnee. So wirken die Innenwände
-     * wie von der Frostklinge geglättet. Die Glasur ist Teil des Backups und wird mit dem Yang wiederhergestellt.
+     * und Höhlenanschnitte zu zeigen; Boden und Absätze der Kluft ebenso. So wirken die Innenwände wie von der Frostklinge
+     * geglättet. Die Glasur ist Teil des Backups und wird mit dem Yang wiederhergestellt.
      */
     private fun collectSplit(z0: Int, z1: Int): Pair<ArrayList<Pair<BlockPos, net.minecraft.block.BlockState>>, ArrayList<Pair<BlockPos, net.minecraft.block.BlockState>>> {
         val cutX = kotlin.math.floor(ArenaLayout.CUT_X).toInt()
@@ -578,7 +578,6 @@ class Scenes(private val f: EirholmFight) {
         val pos = BlockPos.Mutable()
         val side = BlockPos.Mutable()
         val dirs = arrayOf(intArrayOf(1, 0), intArrayOf(-1, 0), intArrayOf(0, 1), intArrayOf(0, -1))
-        val snow = net.minecraft.block.Blocks.SNOW_BLOCK.defaultState
         for (z in z0..z1) {
             for (dx in -8..8) {
                 val x = cutX + dx
@@ -590,11 +589,12 @@ class Scenes(private val f: EirholmFight) {
                     pos.set(f.origin.x + x, f.origin.y + y, f.origin.z + z)
                     val st = f.world.getBlockState(pos)
                     if (!st.isAir) collected.add(pos.toImmutable() to st)
-                    // Boden und Absätze im Spalt (nach oben frei): frischer Schnee statt Gestein.
+                    // Boden und Absätze im Spalt (nach oben frei): dieselbe Glasur. Kein Schnee: Weiß nimmt am lichtlosen
+                    // Grund der schmalen Kluft den warmen Ton des Dunkel-Lichts an und wirkte dort als braune Linie.
                     if (y - 1 < CUT_FLOOR || !SplitRecovery.inCutPlane(x, y - 1, z)) {
                         side.set(pos.x, pos.y - 1, pos.z)
                         val bs = f.world.getBlockState(side)
-                        if (!bs.isAir && bs.isOpaqueFullCube) glaze[side.asLong()] = side.toImmutable() to snow
+                        if (!bs.isAir && bs.isOpaqueFullCube) glaze[side.asLong()] = side.toImmutable() to glazeState(x, y - 1, z)
                     }
                     for (d in dirs) {
                         val nx = x + d[0]
@@ -2761,7 +2761,7 @@ class Scenes(private val f: EirholmFight) {
     }
 
     private companion object {
-        /** Unterste geschnittene Lage (relativ): y = 0 bleibt als Boden der Kluft stehen und wird verschneit. */
+        /** Unterste geschnittene Lage (relativ): y = 0 bleibt als Boden der Kluft stehen und wird glasiert. */
         const val CUT_FLOOR = 1
 
         /** Weißer Horizont: Lauf der Lichtklinge vom Tempeltor über das Plateau bis an den Bergfuß. */

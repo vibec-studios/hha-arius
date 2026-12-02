@@ -518,6 +518,16 @@ class VerifyBoss : FabricClientGameTest {
             f.scenes.ensureSplitImmediate()
             f.atmos(dev.henny.hha_arius.net.AtmosMode.CLEAR, 2)
         }
+        // Was liegt am Grund der Kluft? (Blockzustände quer über den Spalt, unten und auf mittlerer Höhe)
+        server {
+            val f = checkNotNull(fight())
+            for (z in intArrayOf(120, 160, 200)) for (y in intArrayOf(-1, 0, 1, 2, 40, 80)) {
+                val row = (-4..6).joinToString(" ") { x ->
+                    f.world.getBlockState(f.origin.add(x, y, z)).block.translationKey.substringAfterLast('.').take(10)
+                }
+                log("cleft z=$z y=$y: $row")
+            }
+        }
         cmd("gamemode creative @p")
         cmd("time set 6000")
         val cx = dev.henny.hha_arius.arena.ArenaLayout.CUT_X
