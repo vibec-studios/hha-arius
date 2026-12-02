@@ -330,12 +330,15 @@ class VerifyBoss : FabricClientGameTest {
             client { c -> c.player?.inventory?.setSelectedSlot(slot); c.options.perspective = net.minecraft.client.option.Perspective.FIRST_PERSON }
             tick(20)
             shot("item_${item}_first")
-            client { c -> c.options.perspective = net.minecraft.client.option.Perspective.THIRD_PERSON_FRONT }
-            tick(10)
-            shot("item_${item}_third_front")
-            client { c -> c.options.perspective = net.minecraft.client.option.Perspective.THIRD_PERSON_BACK }
-            tick(10)
-            shot("item_${item}_third_back")
+            // Dritte Person: feste Kamera schräg vor und schräg hinter dem Spieler, HUD aus.
+            val (pp, look) = server { srv -> player(srv).let { it.entityPos to it.rotationVector.let { v -> Vec3d(v.x, 0.0, v.z).normalize() } } }
+            val pSide = Vec3d(-look.z, 0.0, look.x)
+            for ((vn, dir) in listOf("third_front" to look.add(pSide.multiply(0.7)), "third_back" to look.multiply(-1.0).add(pSide.multiply(-0.7)))) {
+                observe(pp.add(dir.normalize().multiply(2.3)).add(0.0, -0.5, 0.0), pp.add(0.0, 1.0, 0.0))
+                tick(5)
+                shot("item_${item}_$vn")
+            }
+            observe(null)
             client { c -> c.options.perspective = net.minecraft.client.option.Perspective.FIRST_PERSON }
         }
         client { c -> c.setScreen(net.minecraft.client.gui.screen.ingame.InventoryScreen(c.player!!)) }

@@ -547,7 +547,7 @@ def _blade_sections():
     """(y0, y1, Rücken-x, Schneiden-x, Schneidenbreite): Rücken bei kleinem x, Schneide bei großem x. Die Krümmung kommt
     in Viertelschritten, Rücken und Schneide springen an derselben Stelle (liest sich als Biegung, nicht als Zacken)."""
     secs = []
-    bends = [(BLADE_Y0, 12.75, 0.0, 2.25), (12.75, 19.25, -0.25, 2.0), (19.25, 23.75, -0.5, 2.0)]
+    bends = [(BLADE_Y0, 12.75, 0.0, 2.0), (12.75, 19.25, -0.25, 2.0), (19.25, 23.75, -0.5, 2.0)]
     for y0, y1, off, w in bends:
         secs.append((y0, y1, 7.0 + off, 7.0 + off + w, 0.5))
     # Kissaki: der Rücken läuft gerade weiter, die Schneide steigt in Stufen zur Spitze hinauf.
@@ -748,9 +748,9 @@ def paint_solvane(name, face, p, i, j, pw, ph):
             return ramp(BLADE_STEEL, (3.6 + top) / 6.0)
         # Flachseite: polierter Stahl am Rücken, Grat (Shinogi), wellige Härtelinie, darunter eisweißes Ha
         hamon = 0.6 + 0.07 * math.sin(y * 2.3) + 0.05 * math.sin(y * 5.1 + 1.3) - 0.08 * along
-        k = 3.3 + (n - 0.5) * 0.25 - along * 0.2
+        k = 3.9 + (n - 0.5) * 0.25 - along * 0.2
         if abs(t - 0.32) < 0.07:
-            k += 1.2                                                          # Shinogi-Grat fängt das Licht
+            k += 1.0                                                          # Shinogi-Grat fängt das Licht
         if t > hamon:
             c = mix(ramp(BLADE_STEEL, (4.9 + (n - 0.5) * 0.3) / 6.0), ICE_SHEEN, 0.25)
             if t - hamon < 0.09:
