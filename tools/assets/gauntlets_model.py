@@ -42,7 +42,8 @@ RES = 2                       # Texel je Modelleinheit
 # Materialien (dunkel -> hell)
 PLATE = rgb('#434a5c', '#737d92', '#a6b0c3', '#ccd4e2', '#e7ecf4', '#f8fafd', '#ffffff')   # kühles Perlweiß
 GOLD = rgb('#3f240b', '#6e4518', '#9c7230', '#c49a4c', '#e2c37e', '#f8e8c0')            # gedecktes Altgold
-UNDER = rgb('#1a1c26', '#262a38', '#363b4e', '#4a5068', '#636a84')                         # Unterzug/Leder (schiefer)
+UNDER = rgb('#0c1222', '#141d33', '#1f2b47', '#2e3d5e', '#43567c')                         # Unterzug/Leder (seit 1.17 nachtblau)
+TRIM = rgb('#070b17', '#0f1730', '#1a2747', '#2a3c64', '#3f5687', '#6f88b6')             # Nachtblaustahl (Kanten, Fugen, Kappen)
 ICE = hexc('#6fbfe8')
 ICE_HI = hexc('#d6f2ff')
 WIND = hexc('#7186a8')        # gravierte Windlinie (dunkler als die Platte)
@@ -169,6 +170,18 @@ def gold_c(face, x, y, w, h, base=0.58, seed=3):
     return ramp(GOLD, t)
 
 
+def trim_c(face, x, y, w, h, base=0.58, seed=3):
+    """Seit 1.17: Kanten, Fugen und Kappen in Nachtblaustahl; Gold bleibt der Einfassung und der Yang-Sonne."""
+    t = base + LIGHT[face] * 1.3 + _n(x, y, seed) * 0.06
+    if face in SIDES:
+        t += (0.5 - y / max(h - 1, 1)) * 0.16
+        if h > 1 and y == 0:
+            t += 0.16
+        if w > 2:
+            t += 0.14 * math.exp(-((x / (w - 1) - 0.32) / 0.2) ** 2)
+    return ramp(TRIM, t)
+
+
 def gold(base=0.58, seed=3):
     def paint(face, x, y, w, h):
         return gold_c(face, x, y, w, h, base, seed)
@@ -204,7 +217,7 @@ def flare():
             return gold_c(face, x, y, w, h, 0.6)
         c = ramp(PLATE, enamel_t(face, x, y, w, h, 0.7, 1))
         if face == 'front' and abs(x - (w - 1) / 2) < 0.6:
-            return gold_c(face, x, 0, w, h, 0.52)                           # Spitze des Bogens läuft nach unten
+            return trim_c(face, x, 0, w, h, 0.62)                           # Spitze des Bogens läuft nach unten
         return c
     return paint
 
@@ -250,7 +263,7 @@ def brace():
             cx = (w - 1) // 2
             # Spitzbogen: goldene Linie, die von der Stulpe zur Mitte hinabläuft.
             if y == 0 and abs(x - cx) in (1, 2) or y == 1 and abs(x - cx) == 0:
-                return gold_c(face, x, y, w, h, 0.5)
+                return trim_c(face, x, y, w, h, 0.62)
             sy, sx = y - 1, x - (cx - 2)
             if 0 <= sy < 5 and 0 <= sx < 5:
                 ch = ICE_STAR[sy][sx]
@@ -269,7 +282,7 @@ def brace():
         if face == 'back' and x == w // 2:
             return ramp(PLATE, t - 0.12)                                       # feine Naht hinten (kein Gold)
         if y == h - 1:
-            return gold_c(face, x, y, w, h, 0.5)                              # Goldlippe über der Lamelle
+            return trim_c(face, x, y, w, h, 0.55)                             # Lippe über der Lamelle (Nachtblau)
         return c
     return paint
 
@@ -278,9 +291,9 @@ def ridge():
     """Schmaler Grat mitten auf der Außenseite: Perlweiß mit Goldkanten, läuft unten spitz aus."""
     def paint(face, x, y, w, h):
         if face in ('front', 'back', 'top', 'bottom'):
-            return gold_c(face, x, y, w, h, 0.6)
+            return trim_c(face, x, y, w, h, 0.62)
         if y in (0, h - 1):
-            return gold_c(face, x, y, w, h, 0.64)
+            return trim_c(face, x, y, w, h, 0.7)
         return ramp(PLATE, enamel_t(face, x, y, w, h, 0.72, 4) + (0.1 if x == 0 else 0))
     return paint
 
@@ -319,9 +332,9 @@ def band():
     def paint(face, x, y, w, h):
         if face in ('top', 'bottom'):
             o = opening(face, x, y, w, h, 1)
-            return o if o is not None else gold_c(face, x, y, w, h, 0.5)
+            return o if o is not None else trim_c(face, x, y, w, h, 0.5)
         if y == h - 1:
-            return gold_c(face, x, y, w, h, 0.56)                             # Goldkante am Lamellenrand
+            return trim_c(face, x, y, w, h, 0.6)                             # Goldkante am Lamellenrand
         return ramp(PLATE, enamel_t(face, x, y, w, h, 0.66, 5) + scales_t(x, y, 2, 2))
     return paint
 
@@ -346,7 +359,7 @@ def hand_plate():
                 return under_c(face, x, y, w, h, 0.4)
             return ramp(PLATE, enamel_t(face, x, y, w, h, 0.5, 6))
         if y == h - 1 and face in (OUTER, 'front'):
-            return gold_c(face, x, y, w, h, 0.5)                              # Goldsaum nur außen und vorn
+            return trim_c(face, x, y, w, h, 0.58)                              # Goldsaum nur außen und vorn
         return ramp(PLATE, enamel_t(face, x, y, w, h, 0.68, 6))
     return paint
 
@@ -381,7 +394,7 @@ def fist_block():
             return ramp(PLATE, 0.5) if (x // 2) % 2 == 0 and y == h - 1 else under_c(face, x, y, w, h, 0.5)
         if face in ('front', 'back'):
             c = ramp(PLATE, enamel_t(face, x, y, w, h, 0.6, 7, gloss=False))
-            return gold_c(face, x, y, w, h, 0.5) if y == h - 1 and x < w - 3 else c
+            return trim_c(face, x, y, w, h, 0.55) if y == h - 1 and x < w - 3 else c
         return ramp(PLATE, enamel_t(face, x, y, w, h, 0.62, 7))
     return paint
 
@@ -391,11 +404,11 @@ def knuckle_guard():
     def paint(face, x, y, w, h):
         if face == OUTER:
             if x % 2 == 1 and x < w - 1:
-                return gold_c(face, x, y, w, h, 0.48)
+                return trim_c(face, x, y, w, h, 0.42)
             return ramp(PLATE, 0.86 if y == 0 else 0.66)
         if face == 'bottom':
             return ramp(PLATE, 0.5 if y % 2 else 0.6)
-        return gold_c(face, x, y, w, h, 0.55)
+        return trim_c(face, x, y, w, h, 0.58)
     return paint
 
 
@@ -404,12 +417,12 @@ def thumb_fist():
     def paint(face, x, y, w, h):
         if face == 'front':
             if x == w - 1:
-                return gold_c(face, x, y, w, h, 0.6)
+                return trim_c(face, x, y, w, h, 0.66)
             if x == w // 2 - 1:
                 return ramp(UNDER, 0.6)                                       # Gelenkfuge
             return ramp(PLATE, enamel_t(face, x, y, w, h, 0.66, 8))
         if face == INNER:
-            return gold_c(face, x, y, w, h, 0.55)
+            return trim_c(face, x, y, w, h, 0.58)
         return ramp(PLATE, enamel_t(face, x, y, w, h, 0.56, 8, gloss=False))
     return paint
 
@@ -420,13 +433,13 @@ def phalanx(tip=False):
         if face == 'top':
             return under_c(face, x, y, w, h, 0.45)
         if face == 'bottom':
-            return gold_c(face, x, y, w, h, 0.62) if tip else ramp(PLATE, 0.45)
+            return trim_c(face, x, y, w, h, 0.62) if tip else ramp(PLATE, 0.45)
         if face == INNER:
             return under_c(face, x, y, w, h, 0.5) if not tip else ramp(PLATE, 0.5)
         if y == 0 and h > 1:
             return mix(ramp(PLATE, 0.5), ramp(UNDER, 0.5), 0.55)
         if tip and y == h - 1:
-            return gold_c(face, x, y, w, h, 0.6)
+            return trim_c(face, x, y, w, h, 0.66)
         return ramp(PLATE, enamel_t(face, x, y, w, h, 0.66, 10, gloss=face != 'back'))
     return paint
 
@@ -438,14 +451,14 @@ def finger(k, tip=False):
         if face == 'top':
             return under_c(face, x, y, w, h, 0.5)
         if face == 'bottom':
-            return gold_c(face, x, y, w, h, 0.6) if tip else ramp(PLATE, 0.5)
+            return trim_c(face, x, y, w, h, 0.62) if tip else ramp(PLATE, 0.5)
         if y == 0 and h > 1:
             return mix(ramp(PLATE, 0.55), ramp(UNDER, 0.5), 0.45)
         c = ramp(PLATE, enamel_t(face, x, y, w, h, 0.7 - 0.04 * k, 40 + k, gloss=face in (OUTER, 'front')))
         if tip and face == OUTER and y >= h - 1:
             return (mix(c, ICE, 0.75), GLOW_ICE)
         if tip and y == h - 1:
-            return gold_c(face, x, y, w, h, 0.6)
+            return trim_c(face, x, y, w, h, 0.66)
         return c
     return paint
 
@@ -454,10 +467,10 @@ def claw():
     """Spitze Fingerkappe: Gold eingefasst, Perlweiß mit Glanzpunkt."""
     def paint(face, x, y, w, h):
         if face in ('bottom', 'top'):
-            return gold_c(face, x, y, w, h, 0.62)
+            return trim_c(face, x, y, w, h, 0.62)
         if face in ('front', 'back') and w > 1:
-            return gold_c(face, x, y, w, h, 0.66) if x == w - 1 else ramp(PLATE, 0.86)
-        return ramp(PLATE, 0.78) if face == OUTER else gold_c(face, x, y, w, h, 0.5)
+            return trim_c(face, x, y, w, h, 0.72) if x == w - 1 else ramp(PLATE, 0.86)
+        return ramp(PLATE, 0.78) if face == OUTER else trim_c(face, x, y, w, h, 0.55)
     return paint
 
 
@@ -465,16 +478,16 @@ def fin(tip=False):
     """Drachenschwinge außen an der Schiene: Perlweiß, vorn eine Goldkante, innen eine leuchtende Eislinie."""
     def paint(face, x, y, w, h):
         if face == 'front' or (tip and face == 'top'):
-            return gold_c(face, x, y, w, h, 0.66)
+            return trim_c(face, x, y, w, h, 0.7)
         if face == OUTER:
             c = ramp(PLATE, enamel_t(face, x, y, w, h, 0.74, 14))
             if x == 0:
-                return gold_c(face, x, y, w, h, 0.6)
+                return trim_c(face, x, y, w, h, 0.66)
             if x == w - 1 and h > 1:
                 return (mix(c, ICE, 0.7), GLOW_ICE[:3] + (150,))
             return c
         if face in ('top', 'bottom'):
-            return gold_c(face, x, y, w, h, 0.5)
+            return trim_c(face, x, y, w, h, 0.52)
         return ramp(PLATE, enamel_t(face, x, y, w, h, 0.56, 14, gloss=False))
     return paint
 
@@ -484,7 +497,7 @@ def spike():
     def paint(face, x, y, w, h):
         if face in ('top', 'bottom'):
             return ramp(PLATE, 0.9)
-        return gold_c(face, x, y, w, h, 0.62) if y == h - 1 else ramp(PLATE, 0.88 if face == OUTER else 0.7)
+        return trim_c(face, x, y, w, h, 0.6) if y == h - 1 else ramp(PLATE, 0.88 if face == OUTER else 0.7)
     return paint
 
 
@@ -493,7 +506,7 @@ def wrist_ice():
     def paint(face, x, y, w, h):
         if face in ('top', 'bottom'):
             o = opening(face, x, y, w, h, 1)
-            return o if o is not None else ramp(GOLD, 0.5)
+            return o if o is not None else ramp(TRIM, 0.55)
         c = mix(ramp(PLATE, 0.7), ICE, 0.55 + 0.2 * ((x + y) % 2))
         return (c, GLOW_ICE[:3] + (110,))
     return paint

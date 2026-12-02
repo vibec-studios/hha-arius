@@ -532,9 +532,8 @@ SOLVANE_FRAMETIME = 4
 
 # (y0, y1, halbe Breite des Klingenkörpers, Breite einer Schneide)
 BLADE_SECTIONS = [
-    (BLADE_Y0, 6.5, 1.0, 0.5),
-    (6.5, 7.5, 0.875, 0.5),
-    (7.5, 20.5, 0.75, 0.5),
+    (BLADE_Y0, 6.5, 1.0, 0.5),                       # Fehlschärfe (Ricasso), seit 1.17 ohne Halbtexel-Zwischenstufe
+    (6.5, 20.5, 0.75, 0.5),
     (20.5, 24.0, 0.5, 0.5),
     (24.0, 26.0, 0.5, 0.25),
     (26.0, 27.0, 0.25, 0.25),
@@ -553,10 +552,12 @@ def solvane_parts():
         parts.append((name, (cx - h, cy - h, 8 - thick / 2), (cx + h, cy + h, 8 + thick / 2), 45))
 
     diamond('pommel', 8, -6.15, 2.0, 1.8)                                  # Rautenknauf (Spitze unten bei -7,6)
+    diamond('pommel_gem', 8, -6.15, 0.75, 2.05)                             # seit 1.17: Eisstein vorn und hinten im Knauf
     box('collar', (7.0, -5.0, 7.0), (9.0, -4.5, 9.0))                       # Knaufzwinge
     box('grip', (7.25, -4.5, 7.25), (8.75, 1.5, 8.75))                      # Griff, 6 lang (anderthalb Hände)
     box('ferrule', (7.0, 1.5, 7.0), (9.0, 2.0, 9.0))                        # obere Zwinge
     box('guard', (3.5, 2.0, 7.25), (12.5, 3.0, 8.75))                       # Parierstange
+    box('guard_core', (5.75, 1.75, 7.1), (10.25, 3.25, 8.9))                # seit 1.17: kräftigere Mitte, die Arme verjüngen sich
     diamond('guard_end', 3.3, 2.5, 1.5, 1.7)                                 # Rautenenden
     diamond('guard_end', 12.7, 2.5, 1.5, 1.7)
     diamond('guard_star', 8, 2.5, 2.7, 2.1)                                  # Rautenstern in der Mitte
@@ -574,7 +575,7 @@ def solvane_parts():
     return parts
 
 
-LIGHT_EMISSION = {'fuller': 10, 'heart': 13}
+LIGHT_EMISSION = {'fuller': 10, 'heart': 13, 'pommel_gem': 9}
 
 
 TEX3D = 128          # Texturgröße (wird bei Bedarf verdoppelt)
@@ -584,9 +585,14 @@ PX = 4               # Texel je Modelleinheit (V6: doppelt so fein, für Gravur,
 BLADE_STEEL = [hexc('#5f6b80'), hexc('#8693a8'), hexc('#adb9cb'), hexc('#cfd8e5'), hexc('#e7edf5'), hexc('#f7f9fc'),
          hexc('#ffffff')]
 AUR = [hexc('#3d2509'), hexc('#6b4615'), hexc('#9a722c'), hexc('#c69d4c'), hexc('#e6c67f'), hexc('#fbedc4')]
-WRAP = [hexc('#0f0e12'), hexc('#1a181e'), hexc('#28252c'), hexc('#3a3540'), hexc('#4e4855')]
+WRAP = [hexc('#070b17'), hexc('#0f1730'), hexc('#1a2747'), hexc('#2a3c64'), hexc('#3f5687')]   # seit 1.17 Nachtblau
 GROOVE = [hexc('#7f8ea6'), hexc('#a3b2c8'), hexc('#c3cfe0')]
 OUTLINE_ICON = hexc('#12131a')
+
+
+def hb_at(y):
+    """Halbe Breite des Klingenkörpers auf Höhe y."""
+    return next((sec[2] for sec in BLADE_SECTIONS if sec[0] <= y < sec[1]), 0.25)
 
 
 def _hash(a, b, c):
@@ -676,12 +682,13 @@ def paint_solvane(name, face, p, i, j, pw, ph):
     if name in ('blade', 'edge', 'point'):
         along = (y - BLADE_Y0) / (BLADE_TIP - BLADE_Y0)                     # 0 Wurzel … 1 Spitze
         if name == 'edge' or name == 'point':
-            k = 4.9 + (n - 0.5) * 0.5 + along * 0.4 + top * 0.5
+            k = 4.9 + (n - 0.5) * 0.25 + along * 0.4 + top * 0.5
             c = None
             if flat:
                 hb = next((sec[2] for sec in BLADE_SECTIONS if sec[0] <= y < sec[1]), 0.25)
                 outer = abs(x - 8) > hb + 0.25 if name == 'edge' else True
-                k += 0.6 if outer else 0.0                                   # helle Schneidkante
+                # Seit 1.17 klarere Fase: innere Reihe der Schneide eine Stufe dunkler, äußere hell
+                k += 0.75 if outer else -0.9
                 c = ramp(BLADE_STEEL, k / 6.0)
                 if outer:
                     c = mix(c, ICE_SHEEN, 0.32 + 0.25 * along)                # Eisglanz an der Schneide
@@ -695,7 +702,11 @@ def paint_solvane(name, face, p, i, j, pw, ph):
         side = 0.55 if d < 0 else -0.65
         if face == 'north':
             side = -side
-        k = 4.0 + side + (n - 0.5) * 0.3 - along * 0.15
+        k = 4.0 + side + (n - 0.5) * 0.15 - along * 0.15
+        if 0.25 <= abs(d) < 0.5 and FULLER_Y0 <= y < FULLER_END:
+            k += 0.8                                                          # seit 1.17: heller Rand der Hohlkehle
+        elif abs(d) >= hb_at(y) - 0.25:
+            k -= 0.45                                                         # Übergang zur Schneidenfase
         c = ramp(BLADE_STEEL, k / 6.0)
         if y < ENGRAVE_END and abs(d) >= 0.25:
             # Drachenschuppen-Gravur an der Klingenwurzel: versetzte Reihen kleiner Bögen (3 Texel hoch)
@@ -707,11 +718,20 @@ def paint_solvane(name, face, p, i, j, pw, ph):
                 fade = max(0.0, (ENGRAVE_END - y) / (ENGRAVE_END - BLADE_Y0))
                 return mix(c, ramp(BLADE_STEEL, (k - 1.6) / 6.0), 0.4 + 0.5 * fade)
         return mix(c, ICE_SHEEN, 0.12 * along)
-    if name in ('guard', 'collar', 'ferrule', 'langet'):
-        k = 2.9 + (n - 0.5) * 0.9 + top + _bevel(i, j, pw, ph, face)
-        if name == 'guard' and flat and ph > 2 and j == ph // 2 and 2 < i < pw - 3:
+    if name == 'pommel_gem':
+        if not flat:
+            return hexc('#2f7be0')
+        cx, cy = (pw - 1) / 2.0, (ph - 1) / 2.0
+        if abs(i - cx) < 0.8 and abs(j - cy) < 0.8:
+            return hexc('#eafaff')
+        return hexc('#8fd8ff') if (i - cx) + (j - cy) < 0 else hexc('#3f9be6')
+    if name in ('guard', 'guard_core', 'collar', 'ferrule', 'langet'):
+        k = 2.9 + (n - 0.5) * 0.5 + top + _bevel(i, j, pw, ph, face)
+        if name in ('guard', 'guard_core') and flat and ph > 2 and j == ph // 2 and 2 < i < pw - 3:
             k -= 1.0                                                          # gravierte Mittellinie
-        if name == 'guard' and flat:
+        if name == 'guard_core' and flat and i in (0, pw - 1):
+            k -= 0.7                                                          # Absatz zu den schmaleren Armen
+        if name in ('guard', 'guard_core') and flat:
             k += 0.35 * math.exp(-((abs(x - 8) - 3.2) / 1.6) ** 2)            # Glanz auf den Armen
         if name == 'langet' and flat:
             k += 0.6 if i < pw / 2 else -0.2
@@ -744,7 +764,8 @@ def paint_solvane(name, face, p, i, j, pw, ph):
         around = {'south': x - 7.25, 'east': 1.5 + (8.75 - z), 'north': 3.0 + (8.75 - x), 'west': 4.5 + (z - 7.25)}[face]
         s = int(math.floor((y + around * 0.5) * 2 + 1e-6)) % 3
         if s == 2:
-            return WRAP[0]                                                    # Fuge
+            # seit 1.17: in jeder dritten Fuge ein feiner Golddraht, sonst dunkle Fuge
+            return ramp(AUR, (3.2 + (n - 0.5) * 0.4) / 5.0) if int(math.floor(y * 2 + 1e-6)) % 3 == 0 else WRAP[0]
         k = (3.2 if s == 0 else 2.2) + (n - 0.5) * 0.6
         k += {'south': 0.4, 'west': 0.2, 'east': -0.4, 'north': -0.5}[face]
         return ramp(WRAP, k / 4.0)
@@ -1558,9 +1579,23 @@ def save_textures(jobs):
         pending = rest
 
 
+def write_solvane(preview_only=False):
+    """Nur Solvane: 3D-Handmodell, Texturen und Lichtfluss (ohne HUD, Trims, Mod-Icon). Das 16er-Icon malt item_icons."""
+    tex3d, model3d = build_solvane_3d()
+    preview_solvane(model3d, tex3d, icon_solvane())
+    if preview_only:
+        return
+    save_textures([(tex3d['#0'], 'textures/item/solvane_3d.png'), (tex3d['strip'], 'textures/item/solvane_fuller.png')])
+    write_json('textures/item/solvane_fuller.png.mcmeta', {'animation': {'frametime': SOLVANE_FRAMETIME, 'interpolate': True}})
+    write_json('models/item/solvane_3d.json', model3d)
+
+
 def main(argv):
     preview_only = '--preview' in argv
     os.makedirs(PREVIEW, exist_ok=True)
+    if '--solvane' in argv:
+        write_solvane(preview_only)
+        return
     trims = build_trims()
     preview_trims(trims)
     icons = {name: fn() for name, fn in ICONS.items() if name != 'solvane'}

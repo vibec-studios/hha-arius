@@ -37,7 +37,7 @@ PREVIEW_EYES = os.environ.get('ARIUS_EYES', '') == '1'
 SKIN = rgb('#6e4436', '#a7725d', '#d4a289', '#ecc3a8', '#fadfcb')
 HAIR_D = rgb('#4a505f', '#7a8091', '#afb4c2', '#d8dbe3', '#f2f3f6', '#ffffff')       # weiß, leicht wirr
 HAIR_W = rgb('#1f2433', '#4b536a', '#8890a7', '#c0c7d7', '#e4e8f1', '#f6f8fd')       # kühles Grauweiß, dunkle Strähnen
-COAT = rgb('#0d0e13', '#17191f', '#22252d', '#2f323c', '#40444f', '#565b68')         # Anthrazit
+COAT = rgb('#080b15', '#0f1524', '#182136', '#232f4b', '#334263', '#4a5b80')         # Nachtblau (seit 1.17, vorher Anthrazit)
 LINING = rgb('#0f1828', '#182640', '#24395e', '#325080', '#476ba0')                   # Stahlblau (Innenlage)
 ARMOR = rgb('#0a0d14', '#141a25', '#1f2737', '#2d384d', '#41506b', '#61728f')         # Anthrazit mit Stahlblau
 GOLD = rgb('#30220f', '#56421f', '#7f6534', '#a88b55', '#cbb27f', '#e8dab4')          # Altgold
@@ -161,17 +161,26 @@ def plate(seed=0, base=0.5, trim_top=0, trim_bottom=1, seam=True, star=None, big
 
 
 def hair_paint(seed=0, base=0.62, tips=False):
-    """Haar in Strähnen: helle Bahnen, dunkle Fugen; die weiße Form bekommt kühleres Grau und tiefere Strähnenschatten."""
+    """Haar in Strähnen (seit 1.17 klarer): senkrechte Bahnen zwei Texel breit mit dunkler Fuge, oben ein heller
+    Glanzring, die Spitzen kühler und dunkler; die weiße Form bekommt kühleres Grau und tiefere Strähnenschatten."""
     def paint(face, x, y, w, h):
         white = MODE == 'white'
         pal = HAIR_W if white else HAIR_D
-        v = base + LIGHT[face] * 1.2 + 0.11 * math.sin(x * 1.9 + y * 0.5 + seed) + (speckle(x, y, seed) - 0.5) * 0.08
+        v = base + LIGHT[face] * 1.2 + (speckle(x, y, seed) - 0.5) * 0.06
         if face in SIDES:
             v += (0.5 - y / max(h - 1, 1)) * 0.16
-        if (x * 3 + y + seed) % 5 == 0:
-            v -= 0.28 if white else 0.17                     # Strähnenschatten
-        if tips and face in SIDES and y == h - 1:
-            v -= 0.12
+            lane = (x + (seed % 3)) % 3                      # Strähnenbahn: 2 Texel Haar, 1 Texel Fuge
+            if lane == 2 and (y + seed) % 4 != 0:
+                v -= 0.24 if white else 0.18
+            elif lane == 0:
+                v += 0.05
+            if y == 1 and h >= 4 and lane != 2:
+                v += 0.12                                     # Glanzring
+        else:
+            if (x * 2 + y + seed) % 4 == 0:
+                v -= 0.2 if white else 0.14                   # Scheitelfugen auf Deck- und Unterseite
+        if tips and face in SIDES and y >= h - 2:
+            v -= 0.1 + 0.06 * (y - (h - 2))
         return ramp(pal, v)
     return by_mode(paint, paint)
 
@@ -409,25 +418,35 @@ def blade_paint(seg):
             return (hexc('#a9dcff'), (ICE[0], ICE[1], ICE[2], 110))       # die Schneiden selbst
         if face in ('front', 'back'):
             return ramp(BLADE, 0.8)
-        along = x if face == 'right' else w - 1 - x                         # 0 = Spitzenseite
+        along = x if face == 'right' else w - 1 - x                         # 0 = Heftseite (seit 1.17 richtig gestellt)
         if h >= 3 and y in (0, h - 1):
             return hexc('#d6ecfb')
         v = 0.74 + (0.1 if face == 'left' else 0.0) + 0.05 * math.sin(along * 0.4)
-        if h >= 3 and seg == 0 and along > w - 4:
+        if h >= 3 and seg == 0 and along < 3:
             return ramp(GOLD, 0.66)                                         # goldene Ricasso-Einlage am Heft
-        if h >= 3 and seg == 0 and y == 1 and along > 3:
-            v -= 0.12                                                       # Hohlkehle
+        if h >= 3 and seg < 2 and y == 1:
+            # seit 1.17 wie am Item: leuchtende Eis-Hohlkehle in der Mitte, am Heft golden ausgelegt
+            if seg == 0 and along < 6:
+                return ramp(GOLD, 0.76)
+            if seg == 1 and along > w - 3:
+                return ramp(BLADE, v - 0.06)                                # läuft vor der Spitze aus
+            return (hexc('#9fdcff'), (ICE[0], ICE[1], ICE[2], 70))
         return ramp(BLADE, v)
     return by_mode(paint, paint)
+
+
+WRAP_N = rgb('#070b17', '#0f1730', '#1a2747', '#2a3c64', '#3f5687')     # nachtblaue Wicklung (seit 1.17, wie am Item)
 
 
 def grip_paint(face, x, y, w, h):
     if MODE == 'eyes':
         return None
     if face in ('front', 'back'):
-        return ramp(LEATHER, 0.4)
+        return ramp(WRAP_N, 0.4)
     k = (x + y) % 3
-    return ramp(LEATHER, 0.3 + (0.25 if k == 0 else 0.0) + LIGHT[face])   # gewickelt
+    if k == 2 and (x // 3) % 2 == 0:
+        return ramp(GOLD, 0.62 + LIGHT[face])                             # feiner Golddraht in der Fuge
+    return ramp(WRAP_N, 0.3 + (0.3 if k == 0 else 0.0) + LIGHT[face])     # gewickelt
 
 
 def guard_paint(face, x, y, w, h):
@@ -445,9 +464,11 @@ def gem_paint(face, x, y, w, h):
         return None
     cx = (w - 1) / 2.0
     if face in ('left', 'right'):
+        if abs(x - cx) < 0.6 and abs(y - cx) < 0.6:
+            return hexc('#fff3cf')                                          # Herz-Juwel: goldheller Kern …
         if abs(x - cx) < 0.6 or abs(y - cx) < 0.6:
-            return ramp(GOLD, 0.84)
-        return ramp(GOLD, 0.52)
+            return hexc('#2f7be0')                                          # … im eisblauen Kreuz (seit 1.17, wie am Item)
+        return ramp(GOLD, 0.6)
     return ramp(GOLD, 0.62 + LIGHT[face])
 
 
@@ -511,6 +532,10 @@ def head_part():
         # Hinterkopf: Spitzen fallen nach hinten unten
         lock('tuft_9', (-2.2, -5.0, 3.9), (-24, 0, 10), 2, 3, 20),
         lock('tuft_10', (2.2, -5.0, 3.9), (-24, 0, -10), 2, 3, 21),
+        # Seit 1.17: drei flache, nach hinten gestrichene Spitzen auf dem Scheitel (kantig, kein Puschel)
+        tuft('crown_0', (-1.8, -10.4, 1.6), (-84, 0, 16), w=2, l=3, d=2, seed=23),
+        tuft('crown_1', (1.6, -10.4, 2.0), (-86, 0, -14), w=2, l=3, d=2, seed=25),
+        tuft('crown_2', (0.0, -10.2, 3.0), (-96, 0, 0), w=3, l=3, d=2, seed=27),
     ]
     # Seit 1.8.0 (Crix: „der runde Kopf passt nicht“): kein Wirbel mehr hinten oben, flache Kappe statt gestufter
     # Scheitel, Seitenhaar als volle Flächen – der Kopf wirkt kantig wie ein Block; im Renderer zusätzlich 1,2× größer.
@@ -535,6 +560,7 @@ def hilt_cubes(mirror=False):
         C(-1, -4.5, -3, 2, 9, 1, guard_paint),                # Parierstange
         C(-1, -5.5, -3.5, 2, 1, 2, guard_paint), C(-1, 4.5, -3.5, 2, 1, 2, guard_paint),   # Enden
         C(-1.5, -1.5, 5.5, 3, 3, 1, by_mode(gold(0.6, 30))),  # Knaufring
+        C(-1.5, -2, -3, 3, 4, 1, guard_paint),                # seit 1.17: kräftigere Mitte der Parierstange
     ]
     if mirror:
         for c in cubes:
@@ -542,7 +568,7 @@ def hilt_cubes(mirror=False):
     gem = Part('gem', (0, 0, 2.5 if mirror else -2.5), (45, 0, 0), cubes=[C(-1.5, -1.5, -1.5, 3, 3, 3, gem_paint)])
     pommel = Part('pommel', (0, 0, -8 if mirror else 8), (45, 0, 0), cubes=[
         C(-1.5, -1.5, -1.5, 3, 3, 3, by_mode(gold(0.66, 31))),
-        C(-0.5, -0.5, -2.6 if not mirror else 1.6, 1, 1, 1, by_mode(gold(0.8, 32))),
+        C(-0.5, -0.5, -2.6 if not mirror else 1.6, 1, 1, 1, by_mode(lambda f, x, y, w, h: hexc('#bfeaff'))),   # Eisstein
     ])
     return cubes, [gem, pommel]
 
