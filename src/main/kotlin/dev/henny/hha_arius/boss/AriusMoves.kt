@@ -28,6 +28,11 @@ import kotlin.math.sqrt
  * * **Heilen bestrafen**: Wer trinkt oder isst, den holt er mit einem Windschritt ein und unterbricht ihn.
  * * Keine Eiswände und keine Dornenreihen aus Blöcken mehr: Eis ist nur noch sichtbar ([Shards]), nichts versperrt Wege.
  */
+/** Seit 1.15.16: Iai-Zug – Ticks für die ganze Bahn, Reichweite der Klinge vor ihm, Nachhaltung mit gezogener Klinge. */
+private const val IAI_DASH_TICKS = 3
+private const val IAI_BLADE_REACH = 1.6
+private const val IAI_FOLLOW_TICKS = 14
+
 class AriusMoves(private val f: EirholmFight) {
 
     private val rnd = java.util.Random()
@@ -103,7 +108,9 @@ class AriusMoves(private val f: EirholmFight) {
         }
         f.sound("lead.switch", a.entityPos, 1.8f, if (next == Stance.HEAVEN) 0.7f else 1.2f)
         f.sound(if (next == Stance.SHEATH) "iai.glint" else "arius.guard", a.entityPos, 1.6f, 0.9f)
-        Vfx.rune(f.world, if (next == Stance.HEAVEN) Vfx.Style.STORM else style, Vec3d(a.x, f.floorAt(a) + 0.05, a.z), 1.8f, 30, a)
+        // Seit 1.15.16 nur so lange wie die Ansage (10 Ticks): Länger lag die Rune als zweiter Kreis unter der Ansage des
+        // ersten Angriffs und las sich wie eine Trefferfläche.
+        Vfx.rune(f.world, if (next == Stance.HEAVEN) Vfx.Style.STORM else style, Vec3d(a.x, f.floorAt(a) + 0.05, a.z), 1.8f, 10, a)
         f.fx(FxKind.REVERSE_WIND, a.entityPos.add(0.0, 1.0, 0.0), a = 5f, life = 22)
         val key = "hha_arius.stance.${next.name.lowercase()}"
         for (p in f.players()) p.sendMessage(Text.translatable(key).formatted(if (next == Stance.HEAVEN) Formatting.GOLD else Formatting.AQUA), true)
@@ -264,6 +271,13 @@ class AriusMoves(private val f: EirholmFight) {
             if (interrupted()) {
                 waitUntil(220) { !countering }
                 return
+            }
+            // Seit 1.15.16: Geduckt in der Iai-Haltung gleitet er nicht über den Boden. Er wartet still, die Hand am
+            // Griff, und dreht sich nur mit dem Ziel (die Spannung vor dem Zug).
+            if (a.pose == AriusPose.IAI_STANCE) {
+                f.face(a, t.entityPos)
+                yield(Unit)
+                return@repeat
             }
             val d = flatDist(a, t)
             val around = flatDir(t.entityPos, a.entityPos)
@@ -882,6 +896,10 @@ class AriusMoves(private val f: EirholmFight) {
      * Himmelshieb (Himmelshaltung): Die Klinge steht hoch über der Schulter; der Hieb kommt nach einem von drei
      * Zeitpunkten (die Ansage zeigt den wahren). Eine Schockwelle läuft die Linie entlang. Ernst: ein zweiter Hieb mit
      * dem umgekehrten Rhythmus.
+     *
+     * Seit 1.15.16 eine einzige Form: Die breite Bahn ist Ansage und Trefferfläche zugleich. Der zusätzliche Fächer
+     * (160°, r 3,6) um seine Füße lag halb über der Bahn, las sich als zweiter, überlappender Kreis und traf seitlich
+     * Spieler, die die Bahn sauber verlassen hatten.
      */
     fun heavenCleave(white: Boolean, serious: Boolean): Script = script {
         val a = f.arius ?: return@script
@@ -901,7 +919,6 @@ class AriusMoves(private val f: EirholmFight) {
             val windup = delays[pick]
             val group = f.calls.boss()
             val line = group.line(from, to, 3.2f, windup, Telegraph.Pace.HEAVY)
-            val near = group.cone(from, dir, 3.6f, 80f, windup, Telegraph.Pace.HEAVY)
             a.play(AriusPose.CUT_CHARGE)
             f.sound("cut.charge", from, 1.6f, 1.3f)
             f.fx(FxKind.EDGE, from, life = windup, e1 = a)
@@ -914,8 +931,7 @@ class AriusMoves(private val f: EirholmFight) {
             f.fx(FxKind.SEAM, from.add(0.0, 0.15, 0.0), to.add(0.0, 0.15, 0.0), a = 2.5f, life = 18)
             f.fx(FxKind.SLASH_ARC, from.add(dir.multiply(2.0)).add(0.0, 1.4, 0.0), dir, a = 5f, b = 1f, life = 12)
             for (i in 1..4) f.fx(FxKind.CLEAR_WAVE, from.lerp(to, i / 4.0), a = 2.5f, life = 12)
-            val hit = (line.hits(f.players()) + near.hits(f.players())).distinct()
-            for (p in hit) {
+            for (p in line.hits(f.players())) {
                 f.hurt(p, if (white) 13f else 12f, Damage.Kind.IMPACT)
                 dev.henny.hha_arius.gear.Frostbite.add(p, 15f)
             }
@@ -931,7 +947,12 @@ class AriusMoves(private val f: EirholmFight) {
 
     /**
      * Iai-Zug aus der Scheidenhaltung: [count] Züge, jeder eine lange Bahn durch das Ziel; der Zeitpunkt wechselt
-     * zwischen schnell und verzögert (die Ansage zeigt ihn), er gleitet durch die Bahn und steckt die Klinge zurück.
+     * zwischen schnell und verzögert (die Ansage zeigt ihn).
+     *
+     * Seit 1.15.16 in drei klaren Takten: Die geduckte Ziehhaltung steht still (Ansage). Dann zieht er im ersten Schritt
+     * und schneidet in [IAI_DASH_TICKS] Ticks durch die Bahn; getroffen wird, wer an der Stelle steht, an der die Klinge
+     * gerade vorbeizieht. Am Ende steht er in der Nachhaltung mit gezogener, gestreckter Klinge, und erst danach führt er
+     * sie über die Schulter zurück in die Scheide.
      */
     fun iaiDraw(white: Boolean, count: Int): Script = script {
         val a = f.arius ?: return@script
@@ -950,23 +971,39 @@ class AriusMoves(private val f: EirholmFight) {
             val line = f.calls.line(from, to, 1.8f, windup, Telegraph.Pace.HEAVY)
             f.sound("iai.glint", from, 2.2f, if (windup > 24) 0.7f else 1.3f)
             wait(line.ticks)
+            // Ziehen im Zug: Der Schnitt landet (Pose) genau mit der Ankunft am Ende der Bahn.
             a.sheathed = false
-            a.play(AriusPose.IAI_DRAW, 1)
+            a.play(AriusPose.IAI_DRAW, IAI_DASH_TICKS)
             f.sound("iai.draw", from, 3f)
-            for (p in line.hits(f.players())) f.hurt(p, if (white) 13f else 12f, Damage.Kind.NULL_CUT)
-            for (i in 1..4) {
-                f.place(a, Vec3d(from.x, f.floorY, from.z).lerp(Vec3d(to.x, f.floorY, to.z), i / 4.0))
+            val start = Vec3d(from.x, f.floorY, from.z)
+            val end = Vec3d(to.x, f.floorY, to.z)
+            val len = start.distanceTo(end)
+            val struck = HashSet<java.util.UUID>()
+            for (i in 1..IAI_DASH_TICKS) {
+                val u = i / IAI_DASH_TICKS.toDouble()
+                f.place(a, start.lerp(end, u))
+                // Die Klinge reicht etwas vor ihn: Wer bis hierher in der Bahn steht, wird jetzt getroffen.
+                val reach = len * u + IAI_BLADE_REACH
+                for (p in line.hits(f.players())) {
+                    if (p.uuid in struck) continue
+                    val along = (p.x - start.x) * dir.x + (p.z - start.z) * dir.z
+                    if (along > reach && i < IAI_DASH_TICKS) continue
+                    struck.add(p.uuid)
+                    f.hurt(p, if (white) 13f else 12f, Damage.Kind.NULL_CUT)
+                }
                 yield(Unit)
             }
             f.fx(FxKind.DASH_STREAK, from, to, life = 10)
             f.fx(FxKind.SEAM, from.add(0.0, 1.1, 0.0), to.add(0.0, 1.1, 0.0), a = 1.2f, life = 12)
             Vfx.crescent(f.world, Vfx.Style.HEAVEN, from.add(0.0, 1.1, 0.0), dir, sqrt(from.squaredDistanceTo(to)).toFloat(), 1.2f, 6)
-            wait(8)
+            // Nachhaltung: Die Klinge ist draußen und bleibt gestreckt stehen, bis der Schnitt gelesen ist.
+            wait(IAI_FOLLOW_TICKS)
             f.face(a, (f.target() ?: t).entityPos)
+            // Zurück in die Scheide: Das Modell führt die Klinge über die Schulter und steckt sie am Heft ein.
             if (canSheath()) a.sheathed = true
             a.play(AriusPose.IAI_STANCE)
             f.sound("arius.guard", a.entityPos, 1.2f, 1.5f)
-            wait(3)
+            wait(10)
         }
         f.openArius(20)
         wait(18)
