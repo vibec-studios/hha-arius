@@ -411,114 +411,67 @@ def sash_paint(seed=0):
 
 
 # --- Solvane --------------------------------------------------------------------------------------------------------
-# Seit 1.17: dasselbe Drachenkatana wie das Item (gear_art.py): einschneidig, leicht gekrümmt, Schneide auf -y (zum
-# Unterarm hin, siehe frame()), Rücken auf +y; nachtblaues Stichblatt mit Goldrand, kurze Schwingen mit den beiden
-# Augen (Gold auf -y, Eisblau auf +y), goldene Habaki, Rautenwicklung, Goldkappe. Ansatz (z = -3) und Spitze (z = -33)
-# bleiben, BladeAnchors im Renderer lesen genau diese Punkte.
-SAYA = rgb('#060a14', '#0c1326', '#141f3a', '#1f2e52', '#2d416d', '#425a8c')          # Nachtblau-Lack
-WRAP_A = rgb('#070b17', '#0f1830', '#1a2848', '#2a3d66', '#3e5687')
-PEARL = rgb('#8f9db3', '#c3cddc', '#e6ebf3', '#fbfcfe')
-
-
 def blade_paint(seg):
-    """Katana-Klinge, 1 Texel je Einheit. Flachseiten (left/right) zeilenweise von der Schneide (y = 0) zum Rücken:
-    eisweiße Schneide, weiße Härtelinie, Stahl mit leuchtender Hohlkehle; top = Schneide (leuchtet), bottom = Rücken."""
+    """Weiße Klinge, feine blaue Kante (leuchtet leicht): Kantenreihen auf den Flachseiten und die Schneidenflächen."""
     def paint(face, x, y, w, h):
-        if face == 'top':
-            return (hexc('#bfe6ff'), (ICE[0], ICE[1], ICE[2], 120))       # die Schneide selbst
-        if face == 'bottom':
-            return ramp(METAL, 0.62)                                        # Rücken (Mune), dunkler Stahl
+        if face in ('top', 'bottom'):
+            return (hexc('#a9dcff'), (ICE[0], ICE[1], ICE[2], 110))       # die Schneiden selbst
         if face in ('front', 'back'):
-            return ramp(BLADE, 0.72)
+            return ramp(BLADE, 0.8)
         along = x if face == 'right' else w - 1 - x                         # 0 = Spitzenseite
-        if y == 0:
-            return (hexc('#e4f5ff'), (ICE[0], ICE[1], ICE[2], 60))         # Schneide, eisweiß
-        if y == h - 1 and h >= 3 and seg < 2:
-            # Hohlkehle am Rücken: kühles Eisblau, am Heft goldene Auslage
-            if seg == 0 and along > w - 4:
-                return ramp(GOLD, 0.7)
-            return (hexc('#8fcff5'), (ICE[0], ICE[1], ICE[2], 70))
-        # Härtelinie: wellige weiße Zone zwischen Schneide und Stahl
-        wave = (along + seg * 3) % 4 < 2
-        if y == 1 and (h == 2 or wave):
-            return ramp(BLADE, 0.95)
-        return ramp(BLADE, 0.62 + (0.08 if face == 'left' else 0.0) + 0.04 * math.sin(along * 0.5))
+        if h >= 3 and y in (0, h - 1):
+            return hexc('#d6ecfb')
+        v = 0.74 + (0.1 if face == 'left' else 0.0) + 0.05 * math.sin(along * 0.4)
+        if h >= 3 and seg == 0 and along > w - 4:
+            return ramp(GOLD, 0.66)                                         # goldene Ricasso-Einlage am Heft
+        if h >= 3 and seg == 0 and y == 1 and along > 3:
+            v -= 0.12                                                       # Hohlkehle
+        return ramp(BLADE, v)
     return by_mode(paint, paint)
 
 
 def grip_paint(face, x, y, w, h):
-    """Tsuka-Ito: nachtblaue Bänder, dazwischen perlweiße Rauten (längs = x auf den Seiten)."""
     if MODE == 'eyes':
         return None
     if face in ('front', 'back'):
-        return ramp(WRAP_A, 0.3)
-    along = x if face in ('left', 'right') else y
-    k = along % 3
-    if k == 1:
-        return ramp(PEARL, 0.75 + LIGHT[face])
-    return ramp(WRAP_A, 0.55 + LIGHT[face] - (0.25 if k == 0 else 0.0))
+        return ramp(LEATHER, 0.4)
+    k = (x + y) % 3
+    return ramp(LEATHER, 0.3 + (0.25 if k == 0 else 0.0) + LIGHT[face])   # gewickelt
 
 
 def guard_paint(face, x, y, w, h):
-    """Stichblatt: Nachtblaustahl, ringsum Goldrand; die Seiten des Blatts ganz in Gold."""
     if MODE == 'eyes':
         return None
-    if face in ('front', 'back'):
-        if x in (0, w - 1) or y in (0, h - 1):
-            return ramp(GOLD, 0.66 + LIGHT[face])
-        return ramp(SAYA, 0.55 + 0.1 * ((x + y) % 3 == 0))
-    return ramp(GOLD, 0.6 + LIGHT[face])
-
-
-def wing_paint(eye):
-    """Kurze Drachenschwinge am Stichblatt; an der Wurzel (eye=True) sitzt ein Auge: Gold auf -y, Eisblau auf +y."""
-    def paint(face, x, y, w, h):
-        if MODE == 'eyes':
-            return None
-        if eye and face in ('left', 'right'):
-            return eye
-        if face == 'top':
-            return ramp(GOLD, 0.7)
-        return ramp(SAYA, 0.6 + LIGHT[face])
-    return paint
+    v = 0.64 + LIGHT[face] + (0.14 if face in ('left', 'right') and y in (0, h - 1) else 0.0)
+    if face in ('left', 'right') and 0 < y < h - 1 and abs(y - (h - 1) / 2.0) > 1.5:
+        v -= 0.1 * (y % 2)
+    return ramp(GOLD, v)
 
 
 def gem_paint(face, x, y, w, h):
-    """Herz-Juwel im Stichblatt: goldener Kern, eisblauer Rand (Flachseiten = left/right)."""
+    """Raute in der Parierstange: Vierstern-Kerbe auf den Flachseiten."""
     if MODE == 'eyes':
         return None
-    cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
+    cx = (w - 1) / 2.0
     if face in ('left', 'right'):
-        return hexc('#f6cf6e') if abs(x - cx) < 0.6 and abs(y - cy) < 0.6 else hexc('#2f7be0')
-    return hexc('#143f8f')
+        if abs(x - cx) < 0.6 or abs(y - cx) < 0.6:
+            return ramp(GOLD, 0.84)
+        return ramp(GOLD, 0.52)
+    return ramp(GOLD, 0.62 + LIGHT[face])
 
 
 def scabbard_paint(seed=0):
-    """Saya: Nachtblau-Lack mit feinen eisblauen Schuppenbögen und einer Goldlinie; Flachseiten = left/right."""
+    """Dunkle Scheide mit feiner Goldlinie und Rautenmotiv; Flachseiten = left/right (lokal x)."""
     def paint(face, x, y, w, h):
-        v = 0.5 + LIGHT[face] + (speckle(x, y, seed) - 0.5) * 0.06
         if face in ('left', 'right'):
             along = x if face == 'left' else w - 1 - x
             cy = (h - 1) / 2.0
             if abs(along - 13) + abs(y - cy) * 2.0 < 2.2:
-                return ramp(GOLD, 0.7 if abs(along - 13) < 0.6 else 0.52)    # Raute (Kurigata)
-            if 3 < along < 24 and y == 0:
-                return ramp(GOLD, 0.5)                                      # feine Goldlinie am Rücken
-            if 4 < along < 24 and (along + 2 * y) % 5 == 0 and 0 < y < h - 1:
-                return ramp(SAYA, 0.82)                                     # Schuppenbogen, kühler Glanz
-            v += 0.06 * math.sin(along * 0.45)
-        if y in (0, h - 1):
-            v += 0.08
-        return ramp(SAYA, v)
-    return by_mode(paint, paint)
-
-
-def cord_paint(seed=0):
-    """Sageo: geflochtene Kordel aus Nachtblau und Weiß."""
-    def paint(face, x, y, w, h):
-        if (x + y + seed) % 2 == 0:
-            return ramp(ROBE, 0.75 + LIGHT[face])
-        return ramp(SAYA, 0.6 + LIGHT[face])
+                return ramp(GOLD, 0.66 if abs(along - 13) < 0.6 else 0.5)    # Raute
+            if (along in (3, 4, 22, 23) and abs(y - cy) < 1.1) or (5 < along < 11 and abs(y - cy) < 0.6 and along % 2):
+                return ramp(GOLD, 0.48)
+        v = 0.42 + LIGHT[face] + (speckle(x, y, seed) - 0.5) * 0.08 + (0.08 if y in (0, h - 1) else 0.0)
+        return ramp(COAT, v)
     return by_mode(paint, paint)
 
 
@@ -590,25 +543,19 @@ def head_part():
 
 def hilt_cubes(mirror=False):
     """Heft von Solvane, Ursprung = Griffmitte, Klinge Richtung -z. mirror: Klinge Richtung +z (in der Scheide)."""
-    gold_eye = hexc('#e8b23c')
-    ice_eye = (hexc('#7fd2ff'), (ICE[0], ICE[1], ICE[2], 120))
     cubes = [
-        C(-1, -1, -2, 2, 2, 8, grip_paint),                   # Griff, Rautenwicklung
-        C(-1.5, -2.5, -3, 3, 5, 1, guard_paint),              # Stichblatt (Tsuba)
-        C(-1, -3.5, -3, 2, 1, 1, wing_paint(gold_eye)),       # Schwingenwurzel mit goldenem Auge (-y, Schneide)
-        C(-0.5, -4.0, -4, 1, 1, 1, wing_paint(None)),         # Schwinge, zur Klinge geschwungen
-        C(-1, 2.5, -3, 2, 1, 1, wing_paint(ice_eye)),         # Schwingenwurzel mit eisblauem Auge (+y, Rücken)
-        C(-0.5, 3.0, -4, 1, 1, 1, wing_paint(None)),
-        C(-1, -1.5, -4, 2, 3, 1, by_mode(gold(0.68, 29))),    # Habaki
-        C(-1.5, -1.5, 5.5, 3, 3, 1, by_mode(gold(0.6, 30))),  # Kashira (Goldkappe)
+        C(-1, -1, -2, 2, 2, 8, grip_paint),                   # Griff, schwarz gewickelt
+        C(-1, -4.5, -3, 2, 9, 1, guard_paint),                # Parierstange
+        C(-1, -5.5, -3.5, 2, 1, 2, guard_paint), C(-1, 4.5, -3.5, 2, 1, 2, guard_paint),   # Enden
+        C(-1.5, -1.5, 5.5, 3, 3, 1, by_mode(gold(0.6, 30))),  # Knaufring
     ]
     if mirror:
         for c in cubes:
             c.z = -(c.z + c.d)
-    gem = Part('gem', (0, 0, 2.5 if mirror else -2.5), (45, 0, 0), cubes=[C(-2, -1, -1, 4, 2, 2, gem_paint)])
-    pommel = Part('pommel', (0, 0, -7.2 if mirror else 7.2), (45, 0, 0), cubes=[
-        C(-1, -1, -1, 2, 2, 2, by_mode(gold(0.66, 31))),
-        C(-0.5, -0.5, -1.7 if not mirror else 0.7, 1, 1, 1, by_mode(lambda f, x, y, w, h: hexc('#bfeaff'))),
+    gem = Part('gem', (0, 0, 2.5 if mirror else -2.5), (45, 0, 0), cubes=[C(-1.5, -1.5, -1.5, 3, 3, 3, gem_paint)])
+    pommel = Part('pommel', (0, 0, -8 if mirror else 8), (45, 0, 0), cubes=[
+        C(-1.5, -1.5, -1.5, 3, 3, 3, by_mode(gold(0.66, 31))),
+        C(-0.5, -0.5, -2.6 if not mirror else 1.6, 1, 1, 1, by_mode(gold(0.8, 32))),
     ])
     return cubes, [gem, pommel]
 
@@ -616,10 +563,9 @@ def hilt_cubes(mirror=False):
 def solvane_part():
     cubes, kids = hilt_cubes()
     cubes += [
-        C(-0.5, -1.5, -17, 1, 3, 13, blade_paint(0)),         # Klingenwurzel bis Mitte
-        C(-0.5, -1.0, -26, 1, 3, 9, blade_paint(1)),          # Krümmung: Rücken und Schneide weichen um 0,5 nach +y
-        C(-0.5, 0.0, -30, 1, 2, 4, blade_paint(2)),           # Spitze: die Schneide steigt zum Rücken hinauf
-        C(-0.5, 1.0, -33, 1, 1, 3, blade_paint(3)),
+        C(-0.5, -1.5, -24, 1, 3, 21, blade_paint(0)),
+        C(-0.5, -1, -30, 1, 2, 6, blade_paint(1)),
+        C(-0.5, -0.5, -33, 1, 1, 3, blade_paint(2)),
     ]
     return Part('solvane', PALM, cubes=cubes, children=kids)
 
@@ -630,11 +576,10 @@ def scabbard_part():
     band = by_mode(gold(0.62, 40))
     return Part('scabbard', SCABBARD_MOUTH, SCABBARD_ROT, cubes=[
         C(-1, -2, 0, 2, 4, 27, scabbard_paint(41)),
-        C(-1.5, -2.5, -1, 3, 5, 2, band),                     # Koiguchi (Mundblech)
-        C(-1.5, -2.5, 4, 3, 5, 1, cord_paint(42)),           # Kurigata-Kordel (Sageo)
+        C(-1.5, -2.5, -1, 3, 5, 2, band),                     # Mundblech
         C(-1.5, -2.5, 9, 3, 5, 1, leather(42, 0.5, BROWN)),  # Trageriemen
         C(-1.5, -2.5, 18, 3, 5, 1, leather(43, 0.5, BROWN)),
-        C(-1, -1.5, 27, 2, 3, 2, by_mode(gold(0.52, 44))),    # Kojiri (Ortblech)
+        C(-1, -1.5, 27, 2, 3, 2, by_mode(gold(0.48, 44))),    # Ortblech
         C(-0.5, -1, 29, 1, 2, 1, by_mode(gold(0.44, 45))),
     ], children=[hilt])
 

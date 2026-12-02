@@ -506,12 +506,12 @@ GRIP_D, GRIP_H = hexc('#141419'), hexc('#3a3b48')
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Solvane: Drachenkatana als Elemente-Modell (Hand, Boden, Kopf); GUI/Rahmen/Regal zeigen das Icon.
+# Solvane: mittellanges Bastardschwert als Elemente-Modell (Hand, Boden, Kopf); GUI/Rahmen/Regal zeigen das Icon.
 # ---------------------------------------------------------------------------------------------------------------------
 # Vorbild sind die Handmodelle der Schwester-Addons (Void: GenVoidModels.java): das Modell steht AUFRECHT (Längsachse
 # y, Mitte x = z = 8), die Textur wird mit 2 Texeln je Einheit aus der 3D-Lage jedes Texels gemalt (Fase, Korn,
 # Glanz), das 32x32-Icon wird aus demselben Modell gerendert (schräg auf die Diagonale gelegt, 8x8 Abtastpunkte je
-# Pixel, dominante Farbe, 1-px-Umriss; das Inventar-Icon ist inzwischen handgezeichnet, item_icons.py) und die Display-Werte werden wie bei Void aus den Vanilla-Werten abgeleitet,
+# Pixel, dominante Farbe, 1-px-Umriss) und die Display-Werte werden wie bei Void aus den Vanilla-Werten abgeleitet,
 # sodass die Hand am oberen Griffende direkt unter der Parierstange sitzt.
 #
 # Designblatt „Solvane – Final Design“: weiße Klinge mit Goldakzenten in der Hohlkehle, symmetrische Parierstange mit
@@ -519,52 +519,25 @@ GRIP_D, GRIP_H = hexc('#141419'), hexc('#3a3b48')
 # Rautenknauf. V6 (Rückmeldung „noch tot“, Lore: Klinge aus dem Herzen eines uralten weißen Drachen): Klinge ~35 %
 # länger (Langschwert), leuchtende Hohlkehle mit langsamem Lichtfluss (animierte Textur, light_emission),
 # Eisglanz an den Schneiden, Drachenschuppen-Gravur an der breiteren Klingenwurzel, Herz-Juwel im Rautenstern.
-# Maße: Knauf -7,6 … Spitze 28 (≈ 35,6 Einheiten), Griff 6, Klinge 24. V7 (1.17): Katana, siehe unten.
-# Seit 1.17 (Spielerwunsch „Modelle von Schwert, Handschuhen und Arius verbessern“): Solvane als drachengeschmiedetes
-# Katana. Einschneidige Klinge mit leichter Krümmung (Sori, die Spitze weicht um 0,75 zum Rücken aus), wellige Härtelinie
-# (Hamon) aus Eisweiß zur Schneide hin, eisblaue Schneide, leuchtende Hohlkehle (Bo-Hi) am Rücken, die der Krümmung
-# folgt, Spitze (Kissaki), bei der die Schneide zum Rücken hinaufläuft. Goldene Klingenzwinge (Habaki), achteckiges
-# Stichblatt (Tsuba) aus Nachtblaustahl mit Goldrand und zwei kurzen Drachenschwingen, in deren Wurzeln die beiden
-# Augen sitzen: links Gold, rechts Eisblau (Lore). Griff mit nachtblauer Rautenwicklung über perlweißer Rochenhaut,
-# goldene Griffzier (Menuki), Goldkappe (Kashira) mit kleinem Rautenknauf. Griffpunkt, Länge (Knauf -7,6 … Spitze 28)
-# und die Lage der Klingenachse bleiben, damit Display-Werte, Schwertspur (ArtPose) und Ego-Sicht unverändert passen.
-GRIP_Y = -0.5            # Griffpunkt (Mitte der Hand): obere Griffhälfte, direkt unter Zwinge und Stichblatt
-BLADE_Y0 = 4.0           # Klingenwurzel (über der Habaki)
+# Maße: Knauf -7,6 … Spitze 28 (≈ 35,6 Einheiten), Griff 6, Parierstange 10,5 breit, Klinge 25.
+GRIP_Y = -0.5            # Griffpunkt (Mitte der Hand): obere Griffhälfte, direkt unter Zwinge und Parierstange
+BLADE_Y0 = 3.0           # Klingenwurzel (über der Parierstange)
 BLADE_TIP = 28.0         # Spitze
-FULLER_Y0 = 4.5          # Hohlkehle beginnt direkt über der Habaki
-FULLER_GOLD = 8.0        # bis hier ist die Hohlkehle mit Gold ausgelegt
+FULLER_Y0 = 5.5          # Hohlkehle beginnt (unter der Zunge des Sterns)
+FULLER_GOLD = 9.0        # bis hier ist die Hohlkehle mit Gold ausgelegt
 FULLER_END = 22.0        # hier läuft die Hohlkehle aus
-SORI = 0.75              # Krümmung: so weit weicht die Spitze zum Rücken (-x) aus (in Viertelschritten)
+ENGRAVE_END = 7.5        # Schuppengravur an der Klingenwurzel bis hier
 SOLVANE_FRAMES = 16      # Lichtfluss in der Hohlkehle
 SOLVANE_FRAMETIME = 4
 
-
-def _q4(v):
-    return round(v * 4) / 4.0
-
-
-def _blade_sections():
-    """(y0, y1, Rücken-x, Schneiden-x, Schneidenbreite): Rücken bei kleinem x, Schneide bei großem x. Die Krümmung kommt
-    in Viertelschritten, Rücken und Schneide springen an derselben Stelle (liest sich als Biegung, nicht als Zacken)."""
-    secs = []
-    bends = [(BLADE_Y0, 12.75, 0.0, 2.0), (12.75, 19.25, -0.25, 2.0), (19.25, 23.75, -0.5, 2.0)]
-    for y0, y1, off, w in bends:
-        secs.append((y0, y1, 7.0 + off, 7.0 + off + w, 0.5))
-    # Kissaki: der Rücken läuft gerade weiter, die Schneide steigt in Stufen zur Spitze hinauf.
-    sp = 7.0 - SORI
-    for y0, y1, w, e in ((23.75, 25.25, 1.75, 0.5), (25.25, 26.5, 1.25, 0.5), (26.5, 27.25, 0.75, 0.25)):
-        secs.append((y0, y1, sp, sp + w, e))
-    return secs
-
-
-BLADE_SECTIONS = _blade_sections()
-
-
-def _section(y):
-    for s in BLADE_SECTIONS:
-        if s[0] <= y < s[1]:
-            return s
-    return BLADE_SECTIONS[-1] if y >= BLADE_SECTIONS[-1][0] else BLADE_SECTIONS[0]
+# (y0, y1, halbe Breite des Klingenkörpers, Breite einer Schneide)
+BLADE_SECTIONS = [
+    (BLADE_Y0, 6.5, 1.0, 0.5),                       # Fehlschärfe (Ricasso), seit 1.17 ohne Halbtexel-Zwischenstufe
+    (6.5, 20.5, 0.75, 0.5),
+    (20.5, 24.0, 0.5, 0.5),
+    (24.0, 26.0, 0.5, 0.25),
+    (26.0, 27.0, 0.25, 0.25),
+]
 
 
 def solvane_parts():
@@ -578,52 +551,48 @@ def solvane_parts():
         h = size / 2.0
         parts.append((name, (cx - h, cy - h, 8 - thick / 2), (cx + h, cy + h, 8 + thick / 2), 45))
 
-    diamond('pommel', 8, -6.6, 1.4, 1.6)                                    # kleiner Rautenknauf (Spitze unten bei -7,6)
-    box('kashira', (7.0, -6.0, 7.0), (9.0, -4.5, 9.0))                      # Goldkappe
-    box('grip', (7.25, -4.5, 7.25), (8.75, 1.5, 8.75))                      # Griff, Rautenwicklung
-    box('menuki', (7.5, -2.5, 7.1), (8.5, -1.5, 8.9))                       # Griffzier, beidseitig
-    box('ferrule', (7.0, 1.5, 7.0), (9.0, 2.0, 9.0))                        # Fuchi
-    box('tsuba', (5.5, 2.0, 6.75), (10.5, 2.75, 9.25))                      # Stichblatt, achteckig aus zwei Platten
-    box('tsuba', (6.0, 2.0, 6.25), (10.0, 2.75, 9.75))
-    for sx in (1, -1):                                                       # kurze Drachenschwingen
-        def wing(x0, y0, x1, y1, z):
-            a, b = (x0, x1) if sx == 1 else (16 - x1, 16 - x0)
-            box('wing', (a, y0, 8 - z), (b, y1, 8 + z))
-        wing(4.5, 2.0, 5.5, 3.0, 0.6)
-        wing(3.75, 2.5, 4.75, 3.5, 0.5)
-        wing(3.25, 3.25, 4.0, 4.5, 0.4)
-    diamond('eye_gold', 4.95, 2.6, 0.85, 1.5)                                # links Gold …
-    diamond('eye_ice', 11.05, 2.6, 0.85, 1.5)                                # … rechts Eisblau
-    box('habaki', (6.75, 2.75, 7.35), (9.5, 4.0, 8.65))                     # Klingenzwinge
-    for y0, y1, sp, ed, e in BLADE_SECTIONS:
-        box('blade', (sp, y0, 7.55), (ed - e, y1, 8.45))
-        box('edge', (ed - e, y0, 7.72), (ed, y1, 8.28))
-    sp = BLADE_SECTIONS[-1][2]
-    box('point', (sp, 27.25, 7.7), (sp + 0.5, BLADE_TIP, 8.3))
-    # Leuchtende Hohlkehle am Rücken, folgt der Krümmung (eigene Lichtstufe, siehe LIGHT_EMISSION)
-    for y0, y1, sp, ed, e in BLADE_SECTIONS:
-        a, b = max(y0, FULLER_Y0), min(y1, FULLER_END)
-        if b > a:
-            box('fuller', (sp + 0.25, a, 7.5), (sp + 0.75, b, 8.5))
-    # Herz-Juwel im Stichblatt: goldener Kern, blauer Rand, steht oben und unten knapp vor der Platte
-    diamond('heart', 8, 2.4, 1.1, 3.7)
+    diamond('pommel', 8, -6.15, 2.0, 1.8)                                  # Rautenknauf (Spitze unten bei -7,6)
+    diamond('pommel_gem', 8, -6.15, 0.75, 2.05)                             # seit 1.17: Eisstein vorn und hinten im Knauf
+    box('collar', (7.0, -5.0, 7.0), (9.0, -4.5, 9.0))                       # Knaufzwinge
+    box('grip', (7.25, -4.5, 7.25), (8.75, 1.5, 8.75))                      # Griff, 6 lang (anderthalb Hände)
+    box('ferrule', (7.0, 1.5, 7.0), (9.0, 2.0, 9.0))                        # obere Zwinge
+    box('guard', (3.5, 2.0, 7.25), (12.5, 3.0, 8.75))                       # Parierstange
+    box('guard_core', (5.75, 1.75, 7.1), (10.25, 3.25, 8.9))                # seit 1.17: kräftigere Mitte, die Arme verjüngen sich
+    diamond('guard_end', 3.3, 2.5, 1.5, 1.7)                                 # Rautenenden
+    diamond('guard_end', 12.7, 2.5, 1.5, 1.7)
+    diamond('guard_star', 8, 2.5, 2.7, 2.1)                                  # Rautenstern in der Mitte
+    box('langet', (7.5, 3.5, 7.4), (8.5, 5.0, 8.6))                         # Stern läuft spitz auf die Klinge
+    box('langet', (7.75, 5.0, 7.45), (8.25, 6.0, 8.55))
+    for y0, y1, hb, e in BLADE_SECTIONS:
+        box('blade', (8 - hb, y0, 7.55), (8 + hb, y1, 8.45))
+        box('edge', (8 - hb - e, y0, 7.75), (8 - hb, y1, 8.25))
+        box('edge', (8 + hb, y0, 7.75), (8 + hb + e, y1, 8.25))
+    box('point', (7.75, 27.0, 7.75), (8.25, BLADE_TIP, 8.25))
+    # Leuchtende Hohlkehle: hauchdünn vor beiden Flachseiten, eigene Lichtstufe (siehe LIGHT_EMISSION)
+    box('fuller', (7.75, FULLER_Y0, 7.5), (8.25, FULLER_END, 8.5))
+    # Herz-Juwel im Rautenstern: goldener Kern, blauer Rand, steht vorn und hinten knapp vor dem Stern
+    diamond('heart', 8, 2.5, 1.25, 2.3)
     return parts
 
 
-LIGHT_EMISSION = {'fuller': 10, 'heart': 13, 'eye_gold': 11, 'eye_ice': 11}
+LIGHT_EMISSION = {'fuller': 10, 'heart': 13, 'pommel_gem': 9}
 
 
 TEX3D = 128          # Texturgröße (wird bei Bedarf verdoppelt)
-PX = 4               # Texel je Modelleinheit (fein genug für Hamon, Wicklung und Augen)
+PX = 4               # Texel je Modelleinheit (V6: doppelt so fein, für Gravur, Juwel und Lichtfluss)
 
 # Paletten (dunkel -> hell)
 BLADE_STEEL = [hexc('#5f6b80'), hexc('#8693a8'), hexc('#adb9cb'), hexc('#cfd8e5'), hexc('#e7edf5'), hexc('#f7f9fc'),
          hexc('#ffffff')]
 AUR = [hexc('#3d2509'), hexc('#6b4615'), hexc('#9a722c'), hexc('#c69d4c'), hexc('#e6c67f'), hexc('#fbedc4')]
-NAVY = [hexc('#070b17'), hexc('#0e1528'), hexc('#17223d'), hexc('#223257'), hexc('#334875'), hexc('#4c6596')]
-WRAP = [hexc('#070b17'), hexc('#0f1830'), hexc('#1a2848'), hexc('#2a3d66'), hexc('#3e5687')]
-SAME = [hexc('#9aa8bd'), hexc('#c9d3e1'), hexc('#e9eef5'), hexc('#fbfcfe')]
+WRAP = [hexc('#070b17'), hexc('#0f1730'), hexc('#1a2747'), hexc('#2a3c64'), hexc('#3f5687')]   # seit 1.17 Nachtblau
+GROOVE = [hexc('#7f8ea6'), hexc('#a3b2c8'), hexc('#c3cfe0')]
 OUTLINE_ICON = hexc('#12131a')
+
+
+def hb_at(y):
+    """Halbe Breite des Klingenkörpers auf Höhe y."""
+    return next((sec[2] for sec in BLADE_SECTIONS if sec[0] <= y < sec[1]), 0.25)
 
 
 def _hash(a, b, c):
@@ -710,108 +679,94 @@ def paint_solvane(name, face, p, i, j, pw, ph):
         if r < 0.62:
             return HEART_CORE_C[1] if (i - cx) + (j - cy) < 0 else HEART_CORE_C[0]
         return HEART_RIM_C[2] if (i - cx) + (j - cy) < 0 else HEART_RIM_C[1]
-    if name in ('eye_gold', 'eye_ice'):
-        # Drachenauge: Iris mit hellem Rand oben links und ein dunkler Schlitz. Der Quader ist um 45° gedreht, der
-        # Schlitz liegt deshalb auf der Diagonale der Fläche und steht im Spiel senkrecht.
-        if name == 'eye_gold':
-            iris = [hexc('#7a4f12'), hexc('#d39a2e'), hexc('#ffe39a')]
-        else:
-            iris = [hexc('#1d5d9c'), hexc('#5fb4ec'), hexc('#d6f3ff')]
-        if not flat:
-            return mix(iris[0], NAVY[1], 0.5)
-        cx, cy = (pw - 1) / 2.0, (ph - 1) / 2.0
-        di, dj = i - cx, j - cy
-        if face == 'north':
-            di = -di
-        if abs(di - dj) < 0.75 and abs(di + dj) < pw * 0.55:
-            return hexc('#05070d')                                           # Pupillenschlitz
-        if i in (0, pw - 1) or j in (0, ph - 1):
-            return iris[0]
-        return iris[2] if di + dj < -0.5 else iris[1]
     if name in ('blade', 'edge', 'point'):
-        y0, y1, sp, ed, e = _section(y)
         along = (y - BLADE_Y0) / (BLADE_TIP - BLADE_Y0)                     # 0 Wurzel … 1 Spitze
-        t = (x - sp) / max(0.25, ed - sp)                                    # 0 Rücken … 1 Schneide
-        if name in ('edge', 'point'):
-            if flat or name == 'point':
-                k = 5.2 + (n - 0.5) * 0.4 + top * 0.4
-                c = mix(ramp(BLADE_STEEL, k / 6.0), ICE_SHEEN, 0.45 + 0.25 * along)   # eisblaue Schneide
-                if n > 0.93:
+        if name == 'edge' or name == 'point':
+            k = 4.9 + (n - 0.5) * 0.25 + along * 0.4 + top * 0.5
+            c = None
+            if flat:
+                hb = next((sec[2] for sec in BLADE_SECTIONS if sec[0] <= y < sec[1]), 0.25)
+                outer = abs(x - 8) > hb + 0.25 if name == 'edge' else True
+                # Seit 1.17 klarere Fase: innere Reihe der Schneide eine Stufe dunkler, äußere hell
+                k += 0.75 if outer else -0.9
+                c = ramp(BLADE_STEEL, k / 6.0)
+                if outer:
+                    c = mix(c, ICE_SHEEN, 0.32 + 0.25 * along)                # Eisglanz an der Schneide
+                if n > 0.94:
                     c = mix(c, hexc('#ffffff'), 0.8)                         # Frostfunke
-                return c
-            if face == 'east':
-                return mix(hexc('#ffffff'), ICE_SHEEN, 0.35)                 # die Schneide selbst
-            return ramp(BLADE_STEEL, (4.4 + top) / 6.0)
+            return c or ramp(BLADE_STEEL, k / 6.0)
         if not flat:
-            if face == 'west':
-                return ramp(BLADE_STEEL, (2.2 + (n - 0.5) * 0.3) / 6.0)      # Rücken (Mune), dunkler Stahl
             return ramp(BLADE_STEEL, (3.6 + top) / 6.0)
-        # Flachseite: polierter Stahl am Rücken, Grat (Shinogi), wellige Härtelinie, darunter eisweißes Ha
-        hamon = 0.6 + 0.07 * math.sin(y * 2.3) + 0.05 * math.sin(y * 5.1 + 1.3) - 0.08 * along
-        k = 3.9 + (n - 0.5) * 0.25 - along * 0.2
-        if abs(t - 0.32) < 0.07:
-            k += 1.0                                                          # Shinogi-Grat fängt das Licht
-        if t > hamon:
-            c = mix(ramp(BLADE_STEEL, (4.9 + (n - 0.5) * 0.3) / 6.0), ICE_SHEEN, 0.25)
-            if t - hamon < 0.09:
-                c = mix(c, hexc('#ffffff'), 0.7)                             # Nioi: heller Saum der Härtelinie
-            return c
-        return mix(ramp(BLADE_STEEL, k / 6.0), ICE_SHEEN, 0.1 * along)
-    if name in ('ferrule', 'kashira', 'habaki', 'menuki'):
-        k = 2.9 + (n - 0.5) * 0.9 + top + _bevel(i, j, pw, ph, face)
-        if name == 'habaki' and flat:
-            k += 0.7 if (i + j) % 7 < 2 else 0.0                              # Feilstrich-Glanz
-        if name == 'kashira' and not face in ('up', 'down') and ph > 4 and j in (ph // 2, ph // 2 - 1):
-            return ramp(NAVY, 0.5)                                            # nachtblaues Band in der Kappe
-        if name == 'menuki' and flat:
-            cx, cy = (pw - 1) / 2.0, (ph - 1) / 2.0
-            k += 1.0 if abs(i - cx) + abs(j - cy) < 1.6 else -0.4             # kleine Raute
+        d = x - 8.0                                                          # Abstand zur Mittellinie
+        # Flachseite: Licht von links oben, sanfter Längsverlauf, ganz feines Korn, kühler Widerschein zur Spitze
+        side = 0.55 if d < 0 else -0.65
+        if face == 'north':
+            side = -side
+        k = 4.0 + side + (n - 0.5) * 0.15 - along * 0.15
+        if 0.25 <= abs(d) < 0.5 and FULLER_Y0 <= y < FULLER_END:
+            k += 0.8                                                          # seit 1.17: heller Rand der Hohlkehle
+        elif abs(d) >= hb_at(y) - 0.25:
+            k -= 0.45                                                         # Übergang zur Schneidenfase
+        c = ramp(BLADE_STEEL, k / 6.0)
+        if y < ENGRAVE_END and abs(d) >= 0.25:
+            # Drachenschuppen-Gravur an der Klingenwurzel: versetzte Reihen kleiner Bögen (3 Texel hoch)
+            v = int(math.floor((y - BLADE_Y0) * PX + 1e-6))
+            u = int(math.floor((abs(d) - 0.25) * PX + 1e-6))
+            row, rr = v // 3, v % 3
+            cu = (u + (row % 2)) % 2
+            if rr == 2 or (rr == 1 and cu == 1):
+                fade = max(0.0, (ENGRAVE_END - y) / (ENGRAVE_END - BLADE_Y0))
+                return mix(c, ramp(BLADE_STEEL, (k - 1.6) / 6.0), 0.4 + 0.5 * fade)
+        return mix(c, ICE_SHEEN, 0.12 * along)
+    if name == 'pommel_gem':
+        if not flat:
+            return hexc('#2f7be0')
+        cx, cy = (pw - 1) / 2.0, (ph - 1) / 2.0
+        if abs(i - cx) < 0.8 and abs(j - cy) < 0.8:
+            return hexc('#eafaff')
+        return hexc('#8fd8ff') if (i - cx) + (j - cy) < 0 else hexc('#3f9be6')
+    if name in ('guard', 'guard_core', 'collar', 'ferrule', 'langet'):
+        k = 2.9 + (n - 0.5) * 0.5 + top + _bevel(i, j, pw, ph, face)
+        if name in ('guard', 'guard_core') and flat and ph > 2 and j == ph // 2 and 2 < i < pw - 3:
+            k -= 1.0                                                          # gravierte Mittellinie
+        if name == 'guard_core' and flat and i in (0, pw - 1):
+            k -= 0.7                                                          # Absatz zu den schmaleren Armen
+        if name in ('guard', 'guard_core') and flat:
+            k += 0.35 * math.exp(-((abs(x - 8) - 3.2) / 1.6) ** 2)            # Glanz auf den Armen
+        if name == 'langet' and flat:
+            k += 0.6 if i < pw / 2 else -0.2
         return ramp(AUR, k / 5.0)
-    if name == 'tsuba':
-        # Nachtblaustahl, Goldrand an jeder Kante, auf den großen Flächen feine Eiswellen
-        if face not in ('up', 'down'):
-            return ramp(AUR, (3.0 + (n - 0.5) * 0.6 + _bevel(i, j, pw, ph, face) * 0.6) / 5.0)
-        if i in (0, pw - 1) or j in (0, ph - 1):
-            return ramp(AUR, (3.4 + top * 0.5 + (n - 0.5) * 0.5) / 5.0)
-        k = 2.4 + top * 0.6 + (n - 0.5) * 0.4
-        if (i * 2 + int(3 * math.sin(j * 0.9))) % 9 == 0:
-            k += 1.1                                                          # Eiswelle
-        return ramp(NAVY, k / 5.0)
-    if name == 'wing':
-        # Schwinge: Nachtblau, Oberkante Gold, Federrillen in Eisblau
-        if face == 'up' or (flat and j == 0):
-            return ramp(AUR, (3.6 + (n - 0.5) * 0.5) / 5.0)
-        if flat and i % 3 == 1:
-            return mix(ramp(NAVY, 0.7), ICE_SHEEN, 0.35)
-        return ramp(NAVY, (2.6 + top * 0.5 + (n - 0.5) * 0.4 + _bevel(i, j, pw, ph, face) * 0.5) / 5.0)
-    if name == 'pommel':
+    if name in ('guard_star', 'guard_end', 'pommel'):
+        # Facettierte Raute: vier Dreiecke zur Mitte (nach der 45°-Drehung zeigen sie zu den vier Kanten),
+        # heller Grat auf den Diagonalen, dunkle Fassung am Rand.
         if not flat:
             return ramp(AUR, (2.6 + top + (n - 0.5) * 0.6) / 5.0)
         cx, cy = (pw - 1) / 2.0, (ph - 1) / 2.0
         di, dj = i - cx, j - cy
+        if face == 'north':
+            di = -di
         rim = i in (0, pw - 1) or j in (0, ph - 1)
-        if abs(di) < 1 and abs(dj) < 1:
-            return hexc('#bfeaff')                                            # Eisstein im Knauf
         if abs(abs(di) - abs(dj)) < 0.6 and not rim:
-            k = 4.6
+            k = 4.6                                                           # Facettengrat
         elif abs(dj) >= abs(di):
-            k = 4.0 if dj < 0 else 1.8
+            k = 4.0 if dj < 0 else 1.8                                       # oben-links hell, unten-rechts dunkel
         else:
             k = 3.2 if di < 0 else 2.3
-        return ramp(AUR, (k - (0.8 if rim else 0) + (n - 0.5) * 0.4) / 5.0)
+        if rim:
+            k -= 0.8
+        if name == 'guard_star' and abs(di) < 0.6 and abs(dj) < 0.6:
+            return hexc('#fff6dc')                                            # Lichtpunkt im Sternzentrum
+        return ramp(AUR, (k + (n - 0.5) * 0.4) / 5.0)
     if name == 'grip':
         if face in ('up', 'down'):
             return WRAP[1]
-        # Tsuka-Ito: nachtblaue Bänder kreuzen sich, in den Rauten dazwischen perlweiße Rochenhaut.
+        # Schräg gewickelte Lederbänder: Band 2 Texel, Fuge 1 Texel, versetzt über die Seiten (wie eine Spirale).
         around = {'south': x - 7.25, 'east': 1.5 + (8.75 - z), 'north': 3.0 + (8.75 - x), 'west': 4.5 + (z - 7.25)}[face]
-        u = (around % 1.5) / 1.5 - 0.5                                        # -0.5 … 0.5 quer über die Fläche
-        v = ((y + 4.5) % 1.5) / 1.5 - 0.5                                     # Rautenraster 1,5 Einheiten
-        d = abs(u) + abs(v)
-        if d < 0.34:
-            return ramp(SAME, (2.2 + (n - 0.5) * 1.2) / 3.0)                  # Rochenhaut, gekörnt
-        if d < 0.42:
-            return WRAP[0]                                                    # Schattenfuge am Band
-        k = 3.0 - 1.4 * abs(v) + (n - 0.5) * 0.5
+        s = int(math.floor((y + around * 0.5) * 2 + 1e-6)) % 3
+        if s == 2:
+            # seit 1.17: in jeder dritten Fuge ein feiner Golddraht, sonst dunkle Fuge
+            return ramp(AUR, (3.2 + (n - 0.5) * 0.4) / 5.0) if int(math.floor(y * 2 + 1e-6)) % 3 == 0 else WRAP[0]
+        k = (3.2 if s == 0 else 2.2) + (n - 0.5) * 0.6
         k += {'south': 0.4, 'west': 0.2, 'east': -0.4, 'north': -0.5}[face]
         return ramp(WRAP, k / 4.0)
     return hexc('#ff00ff')
