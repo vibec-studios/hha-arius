@@ -1,6 +1,7 @@
 package dev.henny.hha_arius.gametest
 
 import dev.henny.hha_arius.boss.AriusBlade
+import dev.henny.hha_arius.boss.AriusForm
 import dev.henny.hha_arius.boss.AriusPose
 import dev.henny.hha_arius.boss.CineScene
 import dev.henny.hha_arius.boss.Hold
@@ -85,6 +86,7 @@ class VerifyBoss : FabricClientGameTest {
                     "heaven" -> heavenBlows()
                     "iaidash" -> iaiDash()
                     "stanceiai" -> stanceIai()
+                    "models" -> modelTurntable()
                     else -> log("unknown case $c")
                 }
             } catch (e: IllegalStateException) {
@@ -260,6 +262,87 @@ class VerifyBoss : FabricClientGameTest {
         closeCam()
         filmMove("stance_guard_close", 30, 3, false, { it.moves.guard(false, false) })
         observe(null)
+    }
+
+    // --- Modell-Drehteller: Arius, Solvane, Handschuhe -----------------------------------------------------------------
+
+    /**
+     * Feste Kameras rund um Arius (vorn, schräg vorn, Seite, hinten, Kopf nah) in mehreren Formen und Haltungen, danach
+     * Solvane und die Handschuhe am Spieler: erste und dritte Person, Inventar. Für Vorher-Nachher-Vergleiche der Modelle.
+     */
+    private fun VerifyKit.modelTurntable() {
+        temple()
+        waitUntil(400, 1) { server { fight()?.moves?.acting == false } }
+        settle(300)
+        data class Look(val name: String, val form: Int, val pose: Int, val sheathed: Boolean, val hold: Int)
+        val looks = listOf(
+            Look("dark_idle", AriusForm.DARK, AriusPose.IDLE, false, 30),
+            Look("dark_guard", AriusForm.DARK, AriusPose.GUARD, false, 30),
+            Look("dark_thrust", AriusForm.DARK, AriusPose.COMBO_3, false, 7),
+            Look("dark_iai", AriusForm.DARK, AriusPose.IAI_STANCE, true, 30),
+            Look("dark_sheathed", AriusForm.DARK, AriusPose.IDLE, true, 30),
+            Look("serious_idle", AriusForm.SERIOUS, AriusPose.IDLE, false, 30),
+            Look("white_idle", AriusForm.WHITE, AriusPose.IDLE, false, 30),
+            Look("white_iai", AriusForm.WHITE, AriusPose.IAI_STANCE, true, 30),
+        )
+        val only = System.getProperty("arius.verify.looks")?.split(',')?.map { it.trim() }?.toSet()
+        for (l in looks) {
+            if (only != null && l.name !in only) continue
+            stagedDuel(6.0)
+            val (a, fwd) = server {
+                val f = fight()!!
+                val ar = f.arius!!
+                ar.form = l.form
+                ar.sheathed = l.sheathed
+                ar.play(l.pose)
+                ar.entityPos to f.facing(ar)
+            }
+            val side = Vec3d(-fwd.z, 0.0, fwd.x)
+            val eye = 1.6
+            val views = listOf(
+                "front" to fwd, "front34" to fwd.add(side).normalize(), "side" to side,
+                "back34" to fwd.multiply(-1.0).add(side.multiply(-1.0)).normalize(), "back" to fwd.multiply(-1.0),
+            )
+            for ((vn, dir) in views) {
+                observe(a.add(dir.multiply(2.9)).add(0.0, 1.05 - eye, 0.0), a.add(0.0, 1.0, 0.0))
+                server { fight()!!.arius!!.let { it.form = l.form; it.sheathed = l.sheathed; it.play(l.pose) } }
+                tick(l.hold)
+                shot("model_${l.name}_$vn")
+            }
+            // Kopf und Oberkörper nah, schräg von vorn.
+            observe(a.add(fwd.add(side.multiply(0.5)).normalize().multiply(1.35)).add(0.0, 1.62 - eye, 0.0), a.add(0.0, 1.5, 0.0))
+            server { fight()!!.arius!!.let { it.form = l.form; it.sheathed = l.sheathed; it.play(l.pose) } }
+            tick(l.hold)
+            shot("model_${l.name}_head")
+        }
+        observe(null)
+        if (only != null && "player" !in only) return
+        // Spieler: Solvane und Handschuhe, erste und dritte Person, Inventar.
+        server { srv ->
+            val f = fight()!!
+            val c = f.arenaCenter
+            val stand = f.clampToArena(Vec3d(c.x - 6.0, f.floorY, c.z - 4.0), 2.0)
+            player(srv).teleport(f.world, stand.x, f.floorY, stand.z, emptySet(), 30f, 10f, false)
+        }
+        tick(10)
+        for ((slot, item) in listOf(0 to "solvane", 1 to "gauntlets")) {
+            server { srv -> player(srv).inventory.setSelectedSlot(slot) }
+            client { c -> c.player?.inventory?.setSelectedSlot(slot); c.options.perspective = net.minecraft.client.option.Perspective.FIRST_PERSON }
+            tick(20)
+            shot("item_${item}_first")
+            client { c -> c.options.perspective = net.minecraft.client.option.Perspective.THIRD_PERSON_FRONT }
+            tick(10)
+            shot("item_${item}_third_front")
+            client { c -> c.options.perspective = net.minecraft.client.option.Perspective.THIRD_PERSON_BACK }
+            tick(10)
+            shot("item_${item}_third_back")
+            client { c -> c.options.perspective = net.minecraft.client.option.Perspective.FIRST_PERSON }
+        }
+        client { c -> c.setScreen(net.minecraft.client.gui.screen.ingame.InventoryScreen(c.player!!)) }
+        tick(10)
+        shot("item_inventory")
+        client { c -> c.setScreen(null) }
+        tick(2)
     }
 
     // --- Sandbox (/arius sandbox, /arius attack) ---------------------------------------------------------------------
