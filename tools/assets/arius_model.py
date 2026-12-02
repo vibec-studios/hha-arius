@@ -418,25 +418,35 @@ def blade_paint(seg):
             return (hexc('#a9dcff'), (ICE[0], ICE[1], ICE[2], 110))       # die Schneiden selbst
         if face in ('front', 'back'):
             return ramp(BLADE, 0.8)
-        along = x if face == 'right' else w - 1 - x                         # 0 = Spitzenseite
+        along = x if face == 'right' else w - 1 - x                         # 0 = Heftseite (seit 1.17 richtig gestellt)
         if h >= 3 and y in (0, h - 1):
             return hexc('#d6ecfb')
         v = 0.74 + (0.1 if face == 'left' else 0.0) + 0.05 * math.sin(along * 0.4)
-        if h >= 3 and seg == 0 and along > w - 4:
+        if h >= 3 and seg == 0 and along < 3:
             return ramp(GOLD, 0.66)                                         # goldene Ricasso-Einlage am Heft
-        if h >= 3 and seg == 0 and y == 1 and along > 3:
-            v -= 0.12                                                       # Hohlkehle
+        if h >= 3 and seg < 2 and y == 1:
+            # seit 1.17 wie am Item: leuchtende Eis-Hohlkehle in der Mitte, am Heft golden ausgelegt
+            if seg == 0 and along < 6:
+                return ramp(GOLD, 0.76)
+            if seg == 1 and along > w - 3:
+                return ramp(BLADE, v - 0.06)                                # läuft vor der Spitze aus
+            return (hexc('#9fdcff'), (ICE[0], ICE[1], ICE[2], 70))
         return ramp(BLADE, v)
     return by_mode(paint, paint)
+
+
+WRAP_N = rgb('#070b17', '#0f1730', '#1a2747', '#2a3c64', '#3f5687')     # nachtblaue Wicklung (seit 1.17, wie am Item)
 
 
 def grip_paint(face, x, y, w, h):
     if MODE == 'eyes':
         return None
     if face in ('front', 'back'):
-        return ramp(LEATHER, 0.4)
+        return ramp(WRAP_N, 0.4)
     k = (x + y) % 3
-    return ramp(LEATHER, 0.3 + (0.25 if k == 0 else 0.0) + LIGHT[face])   # gewickelt
+    if k == 2 and (x // 3) % 2 == 0:
+        return ramp(GOLD, 0.62 + LIGHT[face])                             # feiner Golddraht in der Fuge
+    return ramp(WRAP_N, 0.3 + (0.3 if k == 0 else 0.0) + LIGHT[face])     # gewickelt
 
 
 def guard_paint(face, x, y, w, h):
@@ -454,9 +464,11 @@ def gem_paint(face, x, y, w, h):
         return None
     cx = (w - 1) / 2.0
     if face in ('left', 'right'):
+        if abs(x - cx) < 0.6 and abs(y - cx) < 0.6:
+            return hexc('#fff3cf')                                          # Herz-Juwel: goldheller Kern …
         if abs(x - cx) < 0.6 or abs(y - cx) < 0.6:
-            return ramp(GOLD, 0.84)
-        return ramp(GOLD, 0.52)
+            return hexc('#2f7be0')                                          # … im eisblauen Kreuz (seit 1.17, wie am Item)
+        return ramp(GOLD, 0.6)
     return ramp(GOLD, 0.62 + LIGHT[face])
 
 
@@ -548,6 +560,7 @@ def hilt_cubes(mirror=False):
         C(-1, -4.5, -3, 2, 9, 1, guard_paint),                # Parierstange
         C(-1, -5.5, -3.5, 2, 1, 2, guard_paint), C(-1, 4.5, -3.5, 2, 1, 2, guard_paint),   # Enden
         C(-1.5, -1.5, 5.5, 3, 3, 1, by_mode(gold(0.6, 30))),  # Knaufring
+        C(-1.5, -2, -3, 3, 4, 1, guard_paint),                # seit 1.17: kräftigere Mitte der Parierstange
     ]
     if mirror:
         for c in cubes:
@@ -555,7 +568,7 @@ def hilt_cubes(mirror=False):
     gem = Part('gem', (0, 0, 2.5 if mirror else -2.5), (45, 0, 0), cubes=[C(-1.5, -1.5, -1.5, 3, 3, 3, gem_paint)])
     pommel = Part('pommel', (0, 0, -8 if mirror else 8), (45, 0, 0), cubes=[
         C(-1.5, -1.5, -1.5, 3, 3, 3, by_mode(gold(0.66, 31))),
-        C(-0.5, -0.5, -2.6 if not mirror else 1.6, 1, 1, 1, by_mode(gold(0.8, 32))),
+        C(-0.5, -0.5, -2.6 if not mirror else 1.6, 1, 1, 1, by_mode(lambda f, x, y, w, h: hexc('#bfeaff'))),   # Eisstein
     ])
     return cubes, [gem, pommel]
 
