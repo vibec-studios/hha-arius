@@ -932,7 +932,7 @@ class Scenes(private val f: EirholmFight) {
                 else impactFocus.lerp(catchLook, k.toDouble() / airTicks)
             // Sie bleibt im Bild: Der Blick liegt zwischen dem Geschleuderten und ihrer Brust, die unter ihm hindurchschießt.
             val chest = spine(hitQ + k * 0.91)[NivarisShape.FORE_GLIED].add(0.0, 1.2, 0.0)
-            return flung.lerp(chest, 0.45)
+            return flung.lerp(chest, 0.4)
         }
         fun airLookAt(step: Int): Vec3d {
             val k = step.coerceIn(0, airTicks)
@@ -953,8 +953,8 @@ class Scenes(private val f: EirholmFight) {
         fun airBlocked(p: Vec3d): Boolean = doubleArrayOf(-1.2, 0.0, 1.2).any { dx ->
             doubleArrayOf(-1.2, 0.0, 1.2).any { dz -> CineSafety.solid(f.world, f.origin, p.add(dx, 0.0, dz)) || CineSafety.solid(f.world, f.origin, p.add(dx, -1.0, dz)) }
         }
-        val airPath = listOf(doubleArrayOf(17.0, 2.0, 5.0), doubleArrayOf(14.0, 6.0, 6.0), doubleArrayOf(11.0, 9.0, 8.0), doubleArrayOf(8.0, 12.0, 10.0))
-            .firstOrNull { (r, b, u) -> (0..airTicks step 2).none { airBlocked(airSide(it, r, b, u)) } } ?: doubleArrayOf(8.0, 12.0, 10.0)
+        val airPath = listOf(doubleArrayOf(20.0, 3.0, 6.0), doubleArrayOf(16.0, 7.0, 7.0), doubleArrayOf(12.0, 10.0, 9.0), doubleArrayOf(8.0, 13.0, 11.0))
+            .firstOrNull { (r, b, u) -> (0..airTicks step 2).none { airBlocked(airSide(it, r, b, u)) } } ?: doubleArrayOf(8.0, 13.0, 11.0)
         fun airCamAt(step: Int): Vec3d {
             val k = step.coerceIn(0, airTicks)
             val side = airSide(k, airPath[0], airPath[1], airPath[2])
@@ -967,7 +967,7 @@ class Scenes(private val f: EirholmFight) {
             val positions = launch.indices.map { ballistic(launch[it], catches[it], t, airTicks, 0.08) }
             frame(hitQ + t * 0.91, grip = ((t - airTicks + 5) / 5f).coerceIn(0f, 1f), positions = positions)
             // Drive post-ram flight camera on the same MotionClient timeline as CarryFrameS2C (zero unbuffered lookAt wobble).
-            val fov = 53.0 + 11.0 * kotlin.math.sin(PI * (t / airTicks.toDouble()).coerceAtMost(0.5)) - 2.0 * (t / airTicks.toDouble())
+            val fov = 53.0 + 14.0 * kotlin.math.sin(PI * (t / airTicks.toDouble()).coerceAtMost(0.5)) - 5.0 * (t / airTicks.toDouble())
             scene.track(airCamAt(t), airCamAt(minOf(t + 1, airTicks)), airLookAt(t), airLookAt(minOf(t + 1, airTicks)), fov)
             yield(Unit)
         }
