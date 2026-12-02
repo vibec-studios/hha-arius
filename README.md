@@ -91,6 +91,17 @@ Armour, gauntlets and Solvane share one resource, **frost resonance**. It rechar
 with the full set) and grows through skilled hits. `/hhaarius test` (OP) gives infinite resonance and short cooldowns to
 try every technique without enemies. Full design and numbers: `docs/AUSRUESTUNG.md` (German).
 
+### New in 1.16.0
+
+- **Arius reads your supplies:** his damage now depends on what you bring. Without potions and with fewer than 40 golden apples (pearls, wind charges, golden carrots) he hits clearly softer (about 0.74×). Stacks of golden apples with one or two potions sit around 0.86×. With 40+ golden apples **and** 5+ different potion effects he hits harder (1.2×). Potions in shulker boxes and bundles count, and so do effects you already drank. Eating during the fight does not lower it. Solvane is unchanged.
+- **No more totem pops from one chain:** Arius' hits on one player are capped per 3 seconds (scaled with your supplies), so a chain of blows plus the counter combo can no longer take you from full health into your totem.
+- **Counter stance:** the "don't hit me now" glow is a clean ice-blue glow at the grip instead of a dark noisy square, and dash afterimages are soft frost veils instead of glowing boxes.
+- **Iai dash:** Arius holds the crouched draw stance still, then dashes and draws in one fast cut. He ends with the sword drawn at the end point and only sheathes it afterwards.
+- **Heaven stance cleave:** one band is both the warning and the hit area. The extra half circle around his feet is gone, and the stance-switch circle no longer lingers under the warning.
+- **The White Horizon:** one continuous shot from the temple to the summit. The cut no longer starts twice, and it travels through the mountain at a readable pace. The walls of the cleft are glazed with ice, and the summit horn is split as a wedge: wide at its base, narrowing towards the tip.
+- **Wind blast instead of a kick:** Arius throws everyone out of the temple with one sweeping wind wall, which works with four players as well as one.
+- **Solvane:** her entrance no longer shows the same part of her back twice (it shows her head and eye now). The pickup is one continuous shot with a real climb instead of a jump to above the temple. Her wings no longer flip when folding, and her paws rest on the snow at both landings.
+
 ### New in 1.15.15
 
 - **Dashes stop at obstacles:** Arius' straight dashes (Iai Draw, windstep chain, heal punish, counter dashes, the duo cuts and the summit echoes) now end in front of pillars, walls and rubble instead of inside them, and their warning lane ends at the same spot.
