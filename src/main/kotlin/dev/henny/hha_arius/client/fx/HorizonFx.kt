@@ -6,6 +6,7 @@ import dev.henny.hha.client.vfx.lerpColor
 import dev.henny.hha.client.vfx.withAlpha
 import dev.henny.hha_arius.arena.ArenaLayout
 import dev.henny.hha_arius.arena.FarPlan
+import dev.henny.hha_arius.boss.SplitRecovery
 import net.minecraft.client.MinecraftClient
 import net.minecraft.client.gui.DrawContext
 import net.minecraft.client.util.math.MatrixStack
@@ -957,12 +958,13 @@ class VerticalHorizonFx(
         }
 
         val halfHeight = if (plateauShot) {
+            // Wächst nur maßvoll: am Bergfuß übernimmt die Bergklinge (Phase 2) in genau dieser Größe und wächst dort weiter.
             val u = (t / (life - 2f).coerceAtLeast(1f)).coerceIn(0f, 1f)
-            19.0 + 19.0 * u
+            19.0 + 9.0 * u
         } else {
             14.5 * (0.78 + 0.30 * open)
         }
-        val baseY = if (plateauShot) origin.y + 4.5 + 14.0 * (t / (life - 2f).coerceAtLeast(1f)).coerceIn(0f, 1f) else origin.y + 4.8
+        val baseY = if (plateauShot) origin.y + 4.5 + 8.0 * (t / (life - 2f).coerceAtLeast(1f)).coerceIn(0f, 1f) else origin.y + 4.8
         val center = Vec3d(origin.x, baseY, origin.z).add(forward.multiply(travel))
         val depth = (if (plateauShot) 6.5 + 4.5 * progress else (4.0 + 2.5 * open) * (0.88 + 0.22 * (1f - progress)))
         val bow = if (plateauShot) 5.5 + 3.0 * progress else 3.6 * (0.72 + 0.28 * open)
@@ -1108,9 +1110,11 @@ class VerticalHorizonFx(
     private fun renderMountainCleave(d: VfxDraw, t: Float, fx: Float) {
         val cleaveTicks = (if (life > 76) life - 76f else life - 38f).coerceAtLeast(1f)
         // +0,8 Tick Vorlauf, damit die vordere Schneide den physisch geöffneten Block-Scheiben exakt vorausläuft.
+        // Gleicher Takt wie die Server-Scheiben ([SplitRecovery.cleaveProgress]): Anbeißen, Aufstieg, Ausklang.
         val rawSweep = (t + 0.8f) / cleaveTicks
-        val sweep = rawSweep.coerceIn(0f, 1f)
+        val sweep = SplitRecovery.cleaveProgress(rawSweep.toDouble()).toFloat()
         val exitOver = (rawSweep - 1f).coerceAtLeast(0f)
+        fun reachTick(u: Double): Float = cleaveTicks * reachFrac(u)
         val totalZ = reach.coerceAtLeast(180.0)
 
         // Echtes Bergprofil aus FarPlan.massifH + zentralem Eishorn (keine schwebende konvexe Kunstkurve).
@@ -1125,20 +1129,25 @@ class VerticalHorizonFx(
         }
 
         // 1) Fortschreitende, geschwungene senkrechte Frostsichel: zieht am Ende sanft weiter und löst sich sauber auf.
-        val bladeFade = (1f - ((t - (cleaveTicks - 1.5f)) / 7.5f).coerceIn(0f, 1f)).let { it * it } * fx
+        val bladeIn = ((t + 1f) / 3f).coerceIn(0f, 1f)
+        val bladeFade = (1f - ((t - (cleaveTicks - 1.5f)) / 7.5f).coerceIn(0f, 1f)).let { it * it } * bladeIn * fx
         if (bladeFade > 0.015f) {
             val bladeDist = totalZ * (sweep + exitOver * 0.45f)
             val bladeRise = exitOver * 28.0
             val headBase = origin.add(forward.multiply(bladeDist))
-            val topY = origin.y + 258.0 + bladeRise
+            // Die Klinge kommt in der Größe der Plateauklinge am Fuß an und wächst beim Anbeißen in 10 Ticks zur vollen
+            // Bergklinge heran (kein zweiter Start, kein Sprung in der Größe).
+            val grow = ((t / 10f).coerceIn(0f, 1f)).let { it * it * (3f - 2f * it) }.toDouble()
+            val scale = 0.22 + 0.78 * grow
+            val topY = origin.y + 56.0 + 202.0 * grow + bladeRise
             val botY = origin.y - 2.0 + bladeRise * 0.5
-            val arcBack = 66.0
+            val arcBack = 66.0 * scale
 
             fun mtnPt(u: Double, back: Double): Vec3d {
                 val tp = tipTaper(u)
                 val y = botY + (topY - botY) * u
-                val lean = (u - 0.35) * 16.0
-                val bow = sin(u * PI) * 24.0
+                val lean = (u - 0.35) * 16.0 * scale
+                val bow = sin(u * PI) * 24.0 * scale
                 return Vec3d(headBase.x, y, headBase.z).add(forward.multiply(lean + bow - back * arcBack * (0.06 + 0.94 * tp)))
             }
 
@@ -1250,7 +1259,7 @@ class VerticalHorizonFx(
                 val sink = if (aboveBase > 8.0) (3.5 + (aboveBase / 220.0) * 5.5) else -1.5
                 val p = origin.add(forward.multiply(totalZ * u))
                 seamPts.add(Vec3d(p.x, surfY - sink, p.z))
-                val localAge = (t - u.toFloat() * cleaveTicks).coerceAtLeast(0f)
+                val localAge = (t - reachTick(u)).coerceAtLeast(0f)
                 val cool = (1f - (localAge / 32f).coerceIn(0f, 1f)).let { it * it }
                 val edgeTaper = sin(frac * PI).toFloat().coerceIn(0f, 1f).let { kotlin.math.sqrt(it.toDouble()).toFloat() }
                 val shimmer = 0.78f + 0.22f * sin(u * 36.0 - t * 0.42).toFloat()
@@ -1311,7 +1320,7 @@ class VerticalHorizonFx(
                 val layer = if (useVeil) AriusLayers.VEIL else VfxLayers.CLOUD_ALPHA
                 for (pl in cleavePlumes) {
                     if (pl.useVeil != useVeil) continue
-                    val age = t - (pl.u.toFloat() * cleaveTicks - 0.5f)
+                    val age = t - (reachTick(pl.u) - 0.5f)
                     if (age <= 0f || age >= pl.lifeTicks) continue
                     val prog = (age / pl.lifeTicks).coerceIn(0f, 1f).toDouble()
                     val easeOut = 1.0 - (1.0 - prog) * (1.0 - prog)
@@ -1340,7 +1349,7 @@ class VerticalHorizonFx(
 
             // Zarte glitzernde Eisstaub-Funken im frischen Aufwind der Kluft (nur kurz nach dem Schnitt).
             for (m in cleaveMotes) {
-                val age = t - m.u.toFloat() * cleaveTicks
+                val age = t - reachTick(m.u)
                 if (age <= 0f || age >= 26f) continue
                 val prog = (age / 26f).toDouble()
                 val fadeIn = (age / 3f).coerceIn(0f, 1f)
@@ -1357,6 +1366,22 @@ class VerticalHorizonFx(
     }
 
     private companion object {
+        /** Umkehrung von [SplitRecovery.cleaveProgress] als Tabelle: Zeitanteil, zu dem der Schnittanteil i / 128 erreicht ist. */
+        private val REACH = FloatArray(129).also { table ->
+            var s = 0.0
+            for (i in 0..128) {
+                val u = i / 128.0
+                while (s < 1.0 && SplitRecovery.cleaveProgress(s) < u) s += 1.0 / 2048.0
+                table[i] = s.coerceAtMost(1.0).toFloat()
+            }
+        }
+
+        fun reachFrac(u: Double): Float {
+            val x = u.coerceIn(0.0, 1.0) * 128.0
+            val i = x.toInt().coerceAtMost(127)
+            return REACH[i] + (REACH[i + 1] - REACH[i]) * (x - i).toFloat()
+        }
+
         const val PURE_WHITE = 0xFFFFFFFF.toInt()
         const val FROST_WHITE = 0xFFF2FBFF.toInt()
         const val ICE_LIGHT = 0xFF9BE4FF.toInt()

@@ -96,7 +96,8 @@ abstract class AriusFx(val life: Int) {
                 FxKind.DASH_STREAK -> DashStreakFx(pos, dir, p.life)
                 FxKind.CUT_PLANE -> CutPlaneFx(pos, dir, p.a.toDouble(), p.b >= 0.5f, p.life)
                 FxKind.PULL -> e1?.let { PullFx(it, p.a.toDouble(), p.life) }
-                FxKind.GALE -> GaleFx(pos, dir, p.a, p.life)
+                // b >= 1: Arius' Windstoß aus dem Tempel (1 = Sammeln, 2 = Stoß), sonst der Sturmstoß der Kunst.
+                FxKind.GALE -> if (p.b >= 0.5f) WindBlastFx(pos, dir, p.a, p.b.toInt(), e1, p.life) else GaleFx(pos, dir, p.a, p.life)
                 FxKind.WHITE_HOLE -> if (p.b >= 0f) WhiteHoleFx(pos, p.a.toDouble(), p.b.toInt(), p.life) else {
                     // b = -2: die Umkehr (seit 1.11.0), sonst der Kollaps.
                     if (p.b <= -1.5f) AriusFxClient.invertWhiteHole(pos) else AriusFxClient.collapseWhiteHole(pos)

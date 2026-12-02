@@ -240,27 +240,72 @@ object SplitRecovery {
     fun cutHalfWidth(relY: Int): Double = 1.65 + relY / 46.0
 
     /**
-     * Gehört der Block zum Schnitt? Massiv, Gipfelarena, Mauer und Krone werden im breiten V gespalten. Das schmale Eishorn
-     * über der Schulter bleibt dagegen stehen und bekommt nur eine 1 Block breite Naht: Sonst wäre es oberhalb von
-     * y ≈ 195 ganz verschwunden, und Solvane hätte sich im Auftritt um nichts gewunden.
+     * Gehört der Block zum Schnitt? Massiv, Gipfelarena, Mauer und Krone werden im breiten V gespalten. Durch das Eishorn
+     * läuft der Spalt seit 1.15.16 als Keil (Spieler: „unten, wo Solvane sitzt, soll viel gespalten sein, je höher desto
+     * weniger“): am Hornfuß 7 Blöcke breit, zur Spitze hin bis auf eine Blockspalte verjüngt, die Nadelspitze selbst bleibt
+     * ganz. Der Keil liegt mittig auf der Hornachse, damit beide Hälften gleich dick bleiben (Solvane windet sich im
+     * Auftritt weiter um das Horn), und reicht unter dem Horn senkrecht in den Berg: Die Hälften stehen auf ihrem eigenen
+     * Fels statt auf einem quer über den Spalt liegenden Sockel (bis 1.15.15 sah man dort eine dunkle Brücke im Spalt).
      */
     fun inCutPlane(relX: Int, relY: Int, relZ: Int): Boolean {
         val offset = abs(relX + 0.5 - ArenaLayout.CUT_X)
         if (offset > cutHalfWidth(relY)) return false
-        return if (inHorn(relX, relY, relZ)) offset <= HORN_SEAM_HALF else true
+        if (!inHorn(relX, relY, relZ)) return true
+        return abs(relX + 0.5 - HORN_AXIS) <= hornHalfWidth(relY)
     }
 
-    /** Halbe Breite der Naht im Horn: genau eine Blockspalte. */
-    private const val HORN_SEAM_HALF = 0.5
+    /** Senkrechte Achse des Horns (Blockmitte der Hornspalte x = SPIRE.x). */
+    private val HORN_AXIS = ArenaLayout.SPIRE.x + 0.5
 
-    /** Ab hier (Blöcke unter der Schulter) trägt ein kurzer Sockel das Horn über dem offenen Spalt. */
-    private const val HORN_PLUG = 6
+    /** Halbe Breite des Keils am Hornfuß (|x| <= 3: 7 Blöcke) und Krümmung der Verjüngung nach oben. */
+    private const val HORN_GAP_BASE = 3.0
+    private const val HORN_GAP_CURVE = 2.0
 
-    /** Spalte des Horns, die über die Gipfelschulter ragt, ab kurz unter der Schulter bis knapp über die Hornspitze. */
+    /** Die obersten Blöcke der Nadel bleiben ganz: Dort ist das Horn nur noch 1–3 Blöcke dünn. */
+    private const val HORN_TIP_KEEP = 9
+
+    /**
+     * Halbe Keilbreite im Horn auf Höhe [relY], gemessen ab der Hornachse: 3,5 am Fuß (Gipfelarena), dann mit wachsender
+     * Höhe immer schmaler bis 0,5 (eine Blockspalte); in den obersten [HORN_TIP_KEEP] Blöcken < 0, also kein Schnitt.
+     * Proben über der Hornmitte (Horn 13 / 11 / 9 / 7 / 5 / 3 Blöcke breit auf +0 / +6 / +12 / +18 / +30 / +36):
+     * Spalt 7 / 5 / 5 / 3 / 1 / 1.
+     */
+    fun hornHalfWidth(relY: Int): Double {
+        if (relY > ArenaLayout.SPIRE_TOP - HORN_TIP_KEEP) return -1.0
+        val floor = FarPlan.SHOULDER_Y.toInt()
+        val k = ((relY - floor).toDouble() / (ArenaLayout.SPIRE_TOP - floor)).coerceIn(0.0, 1.0)
+        return 0.5 + HORN_GAP_BASE * Math.pow(1.0 - k, HORN_GAP_CURVE)
+    }
+
+    /**
+     * Gemeinsamer Takt der Bergspaltung (Server-Scheiben und Client-Klinge, seit 1.15.16): Anteil der Schnittlänge
+     * (0 = Nordfuß, 1 = Südfuß), den die Klinge nach dem Zeitanteil [s] durchtrennt hat. Kurzes Anbeißen am Fuß, dann ein
+     * gleichmäßig kräftiger Aufstieg über die Nordflanke, dieselbe Fahrt über Gipfelarena und Horn (Mitte ≈ 0,5) und
+     * ein rascher Ausklang über den (von der Kamera abgewandten) Südhang. Monoton, ohne Knick (stückweise Hermite).
+     */
+    fun cleaveProgress(s: Double): Double {
+        val x = s.coerceIn(0.0, 1.0)
+        var i = 0
+        while (i < PACE_S.size - 2 && x > PACE_S[i + 1]) i++
+        val h = PACE_S[i + 1] - PACE_S[i]
+        val t = (x - PACE_S[i]) / h
+        val t2 = t * t
+        val t3 = t2 * t
+        return (2 * t3 - 3 * t2 + 1) * PACE_U[i] + (t3 - 2 * t2 + t) * h * PACE_M[i] +
+            (-2 * t3 + 3 * t2) * PACE_U[i + 1] + (t3 - t2) * h * PACE_M[i + 1]
+    }
+
+    private val PACE_S = doubleArrayOf(0.0, 0.14, 0.62, 0.84, 1.0)
+    private val PACE_U = doubleArrayOf(0.0, 0.035, 0.40, 0.60, 1.0)
+    /** Steigungen je Stützstelle (Fritsch–Carlson-verträglich, also monoton): Anlauf aus der Ruhe, Ausklang zügig. */
+    private val PACE_M = doubleArrayOf(0.0, 0.45, 0.80, 1.20, 3.4)
+
+    /**
+     * Spalte, über der das Horn über den Boden der Gipfelarena ragt, von ganz unten bis knapp über die Hornspitze: Darin
+     * gilt der schmale Keil, damit jede Hornhälfte bis in den Berg hinab auf eigenem Fels steht.
+     */
     private fun inHorn(relX: Int, relY: Int, relZ: Int): Boolean {
-        val plug = dev.henny.hha_arius.arena.FarPlan.SHOULDER_Y.toInt() - HORN_PLUG
-        if (relY < plug) return false
-        val top = dev.henny.hha_arius.arena.FarPlan.spireTop(relX, relZ)
-        return top != Int.MIN_VALUE && top >= plug && relY <= top + 4
+        val top = FarPlan.spireTop(relX, relZ)
+        return top != Int.MIN_VALUE && top >= FarPlan.SHOULDER_Y.toInt() && relY <= top + 4
     }
 }

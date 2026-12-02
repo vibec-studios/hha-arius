@@ -6,7 +6,7 @@ import net.minecraft.client.util.math.MatrixStack
 import net.minecraft.util.math.RotationAxis
 
 /**
- * Spieler-Animation für den Tempel-Tritt ([dev.henny.hha_arius.boss.Scenes.kick]), für alle Zuschauer sichtbar:
+ * Spieler-Animation für den Windstoß aus dem Tempel ([dev.henny.hha_arius.boss.Scenes.windBlast]), für alle Zuschauer sichtbar:
  * Treffer (Körper reißt nach hinten), ein Rückwärtssalto durch das Tor, harter Aufprall auf dem Rücken mit kleinem
  * Nachfedern, Aufsetzen, auf ein Knie, Aufstehen. Alles läuft über Schlüsselbilder auf der Spielzeit der Figur.
  */
