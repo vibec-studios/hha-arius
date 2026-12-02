@@ -54,6 +54,40 @@ class VerifyDragon : FabricClientGameTest {
             stopFight()
         }
         if ("route" in scenes) routeScene()
+        if ("carry" in scenes) {
+            // Rammstoß, Wurf, Fang und Steigflug mit Arius' Aufsprung allein (Scenes.testPickupFlight), dichte Bilder.
+            startFull()
+            server { fight()?.let { f -> f.startDirector(f.scenes.testPickupFlight()) } }
+            var paws = false
+            var i = 0
+            var t = 0
+            while (t < 900) {
+                shot("carry_%03d".format(i++))
+                tick(3)
+                t += 3
+                // Sobald sie im Horst liegt (noch auf der vom Server geführten Bahn): Pfoten aus der Nähe.
+                val lying = server {
+                    val f = fight()
+                    val d = f?.nivaris
+                    d != null && !d.flying && d.pose == dev.henny.hha_arius.boss.NivarisPose.LIE_DOWN &&
+                        d.entityPos.squaredDistanceTo(f.abs(Vec3d.of(dev.henny.hha_arius.arena.ArenaLayout.AERIE))) < 64.0
+                }
+                if (!paws && lying) {
+                    paws = true
+                    for ((n, angle) in listOf(4, 0, 4, 1).withIndex()) {
+                        poseSideCam(Vec3d.ZERO, angle)
+                        tick(2)
+                        shot("carry_paws_$n")
+                    }
+                }
+            }
+            log("carry: $i frames, paws=$paws")
+            stopFight()
+        }
+        if ("feet" in scenes) {
+            feetScene()
+            stopFight()
+        }
         if ("continuity" in scenes) {
             val splitProp = System.getProperty("arius.verify.split", "both").lowercase()
             if (splitProp == "open" || splitProp == "both") {
@@ -438,6 +472,120 @@ class VerifyDragon : FabricClientGameTest {
             val cam = eye.add(0.0, 3.6, 0.0).subtract(fwd.multiply(2.2))
             val v = fwd.multiply(5.0)
             Cine.camera(listOf(player(srv)), cam, cam.add(v), eye, eye.add(v), 4, 62.0, 62.0, null, 0.0)
+        }
+    }
+
+    /**
+     * Füße und Schwingen am Boden, an beiden Landeplätzen (Plateau vor dem Tempel, Horst): Landung, aufgerichtetes
+     * Brüllen, Stehen und Liegen, je aus vier niedrigen Blickwinkeln. Bilder `feet_<ort>_<pose>_<winkel>_<n>.png`.
+     */
+    private fun VerifyKit.feetScene() {
+        startStage(2)
+        tick(40)
+        val places = listOf(
+            "plateau" to Vec3d(0.5, 0.0, 2.0),
+            "aerie" to Vec3d(dev.henny.hha_arius.arena.ArenaLayout.AERIE.x + 0.5, 0.0, dev.henny.hha_arius.arena.ArenaLayout.AERIE.z + 0.5),
+        )
+        for ((name, rel) in places) {
+            server { srv ->
+                val f = fight() ?: return@server
+                f.startDirector(emptySequence())
+                val spot = f.abs(rel)
+                if (f.nivaris == null) f.spawnNivaris(spot, 180f)
+                val d = f.nivaris ?: return@server
+                d.mode = dev.henny.hha_arius.boss.NivarisMode.NORMAL
+                d.flying = false
+                d.wingTuck = 0f
+                f.place(d, spot)
+                f.face(d, spot.add(0.0, 0.0, -10.0))
+                d.play(dev.henny.hha_arius.boss.NivarisPose.IDLE)
+                player(srv).teleport(f.world, spot.x + 14.0, spot.y + 1.0, spot.z - 8.0, emptySet(), 90f, 0f, false)
+                Cine.start(listOf(player(srv)))
+            }
+            // Der Plateau-Platz bekommt eine dicke Schneedecke (drei Schichten, wie nach langem Sturm), der Horst bleibt
+            // wie gebaut: Pfoten müssen in beiden Fällen auf der sichtbaren Oberfläche stehen.
+            if (name == "plateau") {
+                val spot = server { fight()?.abs(rel) } ?: continue
+                val x = kotlin.math.floor(spot.x).toInt()
+                val y = kotlin.math.floor(spot.y).toInt()
+                val z = kotlin.math.floor(spot.z).toInt()
+                for (block in listOf("minecraft:air", "minecraft:snow")) {
+                    cmd("fill ${x - 10} $y ${z - 12} ${x + 10} $y ${z + 6} minecraft:snow[layers=3] replace $block")
+                }
+            }
+            settle(240)
+            tick(60)
+            footBurst(name, "idle", 2)
+            // Landung wie im Spiel: aus dem Gleitflug von Süden, Aufsetzen am Platz, danach Liegen.
+            server { _ ->
+                val f = fight() ?: return@server
+                val d = f.nivaris ?: return@server
+                d.flying = true
+                d.play(dev.henny.hha_arius.boss.NivarisPose.GLIDE)
+                f.place(d, f.abs(rel).add(0.0, 7.0, 24.0))
+            }
+            tick(30)
+            server { _ -> fight()?.nivaris?.play(dev.henny.hha_arius.boss.NivarisPose.LAND, 30) }
+            for (i in 1..30) {
+                server { _ ->
+                    val f = fight() ?: return@server
+                    val d = f.nivaris ?: return@server
+                    val k = i / 30.0
+                    val spot = f.abs(rel)
+                    val from = spot.add(0.0, 7.0, 24.0)
+                    val xz = from.lerp(spot, 1.0 - (1.0 - k) * (1.0 - k))
+                    f.place(d, Vec3d(xz.x, from.y + (spot.y - from.y) * (k * k * (3.0 - 2.0 * k)), xz.z))
+                    f.face(d, spot.add(0.0, 0.0, -10.0))
+                    if (i == 30) d.flying = false
+                }
+                if (i % 6 == 0) {
+                    poseSideCam(rel, 0)
+                    shot("feet_${name}_landing_%02d".format(i / 6))
+                }
+                tick()
+            }
+            footBurst(name, "landed", 1)
+            server { _ -> fight()?.nivaris?.play(dev.henny.hha_arius.boss.NivarisPose.LIE_DOWN, 14) }
+            tick(40)
+            footBurst(name, "lie", 1)
+            server { _ -> fight()?.nivaris?.play(dev.henny.hha_arius.boss.NivarisPose.ROAR) }
+            tick(dev.henny.hha_arius.boss.AriusTimings.NIVARIS_WINDUP[dev.henny.hha_arius.boss.NivarisPose.ROAR] + 4)
+            footBurst(name, "roar", 1)
+            server { _ -> fight()?.nivaris?.play(dev.henny.hha_arius.boss.NivarisPose.IDLE) }
+            tick(40)
+            footBurst(name, "stand", 1)
+            server { srv -> Cine.end(listOf(player(srv))) }
+            tick(4)
+        }
+    }
+
+    /** Niedrige Kamera auf Höhe der Läufe; [angle] 0..3 = links, rechts, schräg vorn, schräg hinten. */
+    private fun VerifyKit.poseSideCam(rel: Vec3d, angle: Int) = server { srv ->
+        val f = fight() ?: return@server
+        val d = f.nivaris ?: return@server
+        val fwd = f.facing(d)
+        val side = Vec3d(-fwd.z, 0.0, fwd.x)
+        val at = d.entityPos.add(fwd.multiply(1.0))
+        val cam = when (angle) {
+            0 -> at.add(side.multiply(9.5)).add(0.0, 1.6, 0.0)
+            1 -> at.add(side.multiply(-9.5)).add(0.0, 1.6, 0.0)
+            2 -> at.add(side.multiply(7.0)).add(fwd.multiply(9.0)).add(0.0, 2.2, 0.0)
+            3 -> at.add(side.multiply(7.5)).add(fwd.multiply(-10.0)).add(0.0, 3.0, 0.0)
+            // 4: nah an der linken Vorderpfote, knapp über dem Schnee.
+            else -> at.add(side.multiply(5.2)).add(fwd.multiply(1.5)).add(0.0, 1.1, 0.0)
+        }
+        val look = if (angle == 4) at.add(side.multiply(1.2)).add(0.0, 0.3, 0.0) else at.add(0.0, 1.6, 0.0)
+        Cine.camera(listOf(player(srv)), cam, cam, look, look, 4, 60.0, 60.0, null, 0.0)
+    }
+
+    private fun VerifyKit.footBurst(place: String, pose: String, count: Int) {
+        for (angle in 0..4) {
+            poseSideCam(Vec3d.ZERO, angle)
+            tick(3)
+            repeat(count) { n ->
+                shot("feet_${place}_${pose}_${angle}_$n")
+                tick(6)
+            }
         }
     }
 

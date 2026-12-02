@@ -636,6 +636,9 @@ class NivarisBody(private val model: NivarisModel) {
     private var takeoffOdo = -100.0
     private var smSlope = Double.NaN
 
+    /** Geglättete Höhe der Schneedecke über dem Entity-Punkt (siehe [normal]). */
+    private var snowLift = Double.NaN
+
     /** Aktueller Bodenhub je Punkt (siehe [normal]). */
     private val lift = DoubleArray(POINTS)
 
@@ -885,6 +888,19 @@ class NivarisBody(private val model: NivarisModel) {
                 smLegFolds[k] = MathHelper.clamp(smLegFolds[k] + delta, 0f, 1f)
             }
             smLegFolds.copyInto(s.legFolds)
+        } else if (carry != null) {
+            // Seit 1.15.16 (Spieler: „bei der Landung in ihrer Arena stehen die Füße im Boden“): Auch auf der vom Server
+            // geführten Bahn (Rammstoß, Landung und Hinlegen im Horst) liegt der Rumpf nur 1,8 Blöcke über dem Boden. Der
+            // Körper bleibt, wo der Server ihn hinlegt; nur die Läufe falten sich so weit, dass die Pfoten auf dem Schnee stehen.
+            lift.fill(0.0)
+            val targetFolds = solveLegFolds(terrain, s, pts)
+            val rate = 1f - kotlin.math.exp(-dt * 0.35f)
+            val maxStep = dt * 0.14f
+            for (k in smLegFolds.indices) {
+                val delta = MathHelper.clamp((targetFolds[k] - smLegFolds[k]) * rate, -maxStep, maxStep)
+                smLegFolds[k] = MathHelper.clamp(smLegFolds[k] + delta, 0f, 1f)
+            }
+            smLegFolds.copyInto(s.legFolds)
         } else {
             lift.fill(0.0)
             smLegFolds.fill(0f)
@@ -932,7 +948,17 @@ class NivarisBody(private val model: NivarisModel) {
             (1f - MathHelper.clamp(p[NivarisModel.SLACK] / 0.25f, 0f, 1f)) *
             smooth(MathHelper.clamp((p[NivarisModel.REAR] + 0.45f) / 0.45f, 0f, 1f))
         val rearUp = if (p[NivarisModel.REAR] > 0f) p[NivarisModel.REAR] * MathHelper.lerp(stand, 0.5f, 0.14f) else p[NivarisModel.REAR] * 0.5f
-        val spine = base.add(0.0, NivarisShape.SPINE_UP + stand * 0.95 + rearUp, 0.0)
+        // Seit 1.15.16 (Spieler: „beim Aufrichten stehen ihre Füße im Boden“): Die Entity steht auf dem Block unter der
+        // Schneedecke, die sichtbare Oberfläche liegt mit Schneeschichten bis zu einige Pixel höher. Am Boden zählt die
+        // Oberfläche unter Brust und Vorderpfoten, weich nachgeführt (kein Ruck an Schneekanten).
+        val sideV = Vec(f.z, 0.0, -f.x)
+        var surface = base.y
+        for (probe in arrayOf(base, base.add(sideV.multiply(1.2)), base.subtract(sideV.multiply(1.2)))) {
+            terrain.floor(probe.x, probe.z, base.y + 1.0, base.y - 1.0)?.let { surface = max(surface, it) }
+        }
+        val wantSnow = ((surface - base.y).coerceIn(0.0, 0.6) * smooth(ground.coerceIn(0f, 1f))).toDouble()
+        snowLift = if (snowLift.isNaN()) wantSnow else snowLift + (wantSnow - snowLift).coerceIn(-0.05 * dt, 0.05 * dt)
+        val spine = base.add(0.0, NivarisShape.SPINE_UP + stand * 0.95 + rearUp + snowLift, 0.0)
         // Follow the slope of the same trail that drives the shoulders.
         val previous = trail.firstOrNull { it.p.squaredDistanceTo(spine) >= 4.0 }?.p
         val wantSlope = if (e.flying && previous != null) {
@@ -1400,8 +1426,9 @@ class NivarisBody(private val model: NivarisModel) {
     }
 
     /**
-     * Solves per-leg ground fold against the final settled body using solid snow collision shapes
-     * (so a thin powder-snow edge never yanks a paw up into mid-air) and softly couples left/right pairs.
+     * Solves per-leg ground fold against the final settled body and softly couples left/right pairs. Seit 1.15.16 gegen
+     * die sichtbare Schneedecke (Umriss der Schneeschichten) statt nur gegen die Kollisionsform: Eine Schicht Schnee hat
+     * keine Kollision, zwei nur eine halbe, die Pfoten standen dadurch bis zu einem Viertelblock im Schnee.
      */
     private fun solveLegFolds(terrain: DragonSurface, s: NivarisRenderState, pts: Array<Vec>): FloatArray {
         val out = FloatArray(4)
@@ -1428,13 +1455,13 @@ class NivarisBody(private val model: NivarisModel) {
                 fun at(fold: Float): Double {
                     matrices.push()
                     matrices.multiply(NivarisLegs.rotation(s, fore, side == 1, fold))
-                    val depth = terrain.lift(pts[i], matrices, model.poseLeg(s, index, fold), includeSnowOutline = false)
+                    val depth = terrain.lift(pts[i], matrices, model.poseLeg(s, index, fold), includeSnowOutline = true)
                     matrices.pop()
                     return depth
                 }
                 var fold = 0f
                 var depth = at(fold)
-                val deadzone = if (fore) 0.12 else 0.02
+                val deadzone = if (fore) 0.04 else 0.03
                 if (depth > deadzone) {
                     for (step in 1..8) {
                         val trial = step / 8f

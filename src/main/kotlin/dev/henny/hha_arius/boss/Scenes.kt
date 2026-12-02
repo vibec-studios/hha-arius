@@ -1014,37 +1014,81 @@ class Scenes(private val f: EirholmFight) {
         }
         d.play(NivarisPose.GLIDE)
         val catchLook = catches.firstOrNull() ?: at(catchQ)
-        val catchCam = catchLook.add(7.5, 4.8, 3.1)
-        val apexLook = if (launch.isNotEmpty()) ballistic(launch[0], catches[0], 18, airTicks, 0.08) else catchLook
-        val apexCam = apexLook.add(8.0, 2.0, 3.5)
-        val airCamStart = ram.add(hitSide)
-        fun airCamAt(step: Int): Vec3d = if (step <= 18) {
-            val u = (step / 18.0).coerceIn(0.0, 1.0).let { it * it * (3.0 - 2.0 * it) }
-            airCamStart.lerp(apexCam, u)
-        } else {
-            val u = ((step - 18) / (airTicks - 18).toDouble()).coerceIn(0.0, 1.0).let { it * it * (3.0 - 2.0 * it) }
-            apexCam.lerp(catchCam, u)
+        val hangTicks = 15
+        val hangEnd = catchQ + hangTicks * 0.91
+        // Seit 1.15.16 (Spieler: „sie nimmt mich 5 m vor dem Tempel auf und ist im nächsten Bild über dem Tempel“): vom
+        // Wurf bis Arius auf ihrem Rücken bleibt es EINE Begleitfahrt an ihrer rechten Seite, auf derselben Seite wie der
+        // Rammstoß (keine Achsensprünge). Die Kamera hält Geschleuderte und Drachin gemeinsam im Bild, fällt beim Steigen
+        // unter sie zurück und zeigt so den Steigflug vorwärts und aufwärts am Tempel vorbei; kein Schnitt in die Höhe.
+        val climbEndQ = maxOf(hangEnd + 20.0, pickupQ)
+        fun headingAt(q: Double): Vec3d {
+            var sum = Vec3d.ZERO
+            for (j in -3..3) {
+                val dir = direction(q + j * 2.0)
+                sum = sum.add(dir.x, 0.0, dir.z)
+            }
+            return if (sum.lengthSquared() < 1e-6) Vec3d(0.0, 0.0, -1.0) else sum.normalize()
         }
-        fun airLookAt(step: Int): Vec3d = if (launch.isNotEmpty()) {
-            ballistic(launch[0], catches[0], step.coerceIn(0, airTicks), airTicks, 0.08).add(0.0, 0.9, 0.0)
-        } else {
-            impactFocus.lerp(catchLook, (step.toDouble() / airTicks).coerceIn(0.0, 1.0))
+        fun rightAt(q: Double): Vec3d = headingAt(q).let { Vec3d(-it.z, 0.0, it.x) }
+        fun climb(q: Double): Double = ((q - catchQ) / (climbEndQ - catchQ)).coerceIn(0.0, 1.0).let { it * it * (3.0 - 2.0 * it) }
+        fun chaseView(q: Double): Pair<Vec3d, Vec3d> {
+            val k = climb(q)
+            val points = spine(q)
+            val rider = CarryGrip.at(points, 0, 0f).feet
+            val heading = headingAt(q)
+            // Blick auf Vorderleib und Reiter zugleich: zwischen Reiter und Kopf.
+            val look = rider.lerp(points[0], 0.45).add(0.0, 0.6, 0.0)
+            val cam = look.add(rightAt(q).multiply(11.0 + 2.0 * k)).subtract(heading.multiply(2.5 + 2.5 * k)).add(0.0, 1.2 - 4.2 * k, 0.0)
+            return cam to look
+        }
+        val (catchCam, catchAim) = chaseView(catchQ)
+        val airCamStart = ram.add(hitSide)
+        fun airCenter(k: Int): Vec3d {
+            val flung = if (launch.isNotEmpty()) ballistic(launch[0], catches[0], k, airTicks, 0.08).add(0.0, 0.9, 0.0)
+                else impactFocus.lerp(catchLook, k.toDouble() / airTicks)
+            // Sie bleibt im Bild: Der Blick liegt zwischen dem Geschleuderten und ihrer Brust, die unter ihm hindurchschießt.
+            val chest = spine(hitQ + k * 0.91)[NivarisShape.FORE_GLIED].add(0.0, 1.2, 0.0)
+            return flung.lerp(chest, 0.4)
+        }
+        fun airLookAt(step: Int): Vec3d {
+            val k = step.coerceIn(0, airTicks)
+            val settle = ((k - (airTicks - 10)) / 10.0).coerceIn(0.0, 1.0).let { it * it * (3.0 - 2.0 * it) }
+            return airCenter(k).lerp(catchAim, settle)
+        }
+        // Seitlich mitfahrend, mit dem Wurf weiter zurück und höher, damit beide ins Bild passen. Der Weg wird vorab gegen
+        // Eis und Fels geprüft (rechts, zurück, hoch): Ein Weg durch die Eissäulen am Landeplatz würde die Kamera sonst
+        // ruckartig nach oben drücken.
+        fun airSide(k: Int, right: Double, back: Double, up: Double): Vec3d {
+            val s = (k / airTicks.toDouble()).let { 1.0 - (1.0 - it) * (1.0 - it) * (1.0 - it) }
+            val q = hitQ + k * 0.91
+            // Die Kamera bleibt auf Höhe ihrer Brust, fährt seitlich weit genug zurück, dass Geschleuderter und Drachin zugleich ins Bild passen.
+            val chest = spine(q)[NivarisShape.FORE_GLIED].add(0.0, 1.2, 0.0)
+            return chest.add(rightAt(q).multiply(hitSide.x + (right - hitSide.x) * s))
+                .subtract(headingAt(q).multiply(back * s)).add(0.0, 1.5 + (up - 1.5) * s, 0.0)
+        }
+        fun airBlocked(p: Vec3d): Boolean = doubleArrayOf(-1.2, 0.0, 1.2).any { dx ->
+            doubleArrayOf(-1.2, 0.0, 1.2).any { dz -> CineSafety.solid(f.world, f.origin, p.add(dx, 0.0, dz)) || CineSafety.solid(f.world, f.origin, p.add(dx, -1.0, dz)) }
+        }
+        val airPath = listOf(doubleArrayOf(20.0, 3.0, 6.0), doubleArrayOf(16.0, 7.0, 7.0), doubleArrayOf(12.0, 10.0, 9.0), doubleArrayOf(8.0, 13.0, 11.0))
+            .firstOrNull { (r, b, u) -> (0..airTicks step 2).none { airBlocked(airSide(it, r, b, u)) } } ?: doubleArrayOf(8.0, 13.0, 11.0)
+        fun airCamAt(step: Int): Vec3d {
+            val k = step.coerceIn(0, airTicks)
+            val side = airSide(k, airPath[0], airPath[1], airPath[2])
+            val from = ((6 - k) / 6.0).coerceIn(0.0, 1.0)
+            val into = ((k - (airTicks - 10)) / 10.0).coerceIn(0.0, 1.0).let { it * it * (3.0 - 2.0 * it) }
+            return side.lerp(airCamStart, from * from).lerp(catchCam, into)
         }
         for (t in 1..airTicks) {
             if (t == 14) d.wingTuck = 0f
             val positions = launch.indices.map { ballistic(launch[it], catches[it], t, airTicks, 0.08) }
             frame(hitQ + t * 0.91, grip = ((t - airTicks + 5) / 5f).coerceIn(0f, 1f), positions = positions)
             // Drive post-ram flight camera on the same MotionClient timeline as CarryFrameS2C (zero unbuffered lookAt wobble).
-            val fov = if (t <= 18) 53.0 + 2.0 * (t / 18.0) else 55.0 - 2.0 * ((t - 18) / (airTicks - 18).toDouble())
+            val fov = 53.0 + 14.0 * kotlin.math.sin(PI * (t / airTicks.toDouble()).coerceAtMost(0.5)) - 5.0 * (t / airTicks.toDouble())
             scene.track(airCamAt(t), airCamAt(minOf(t + 1, airTicks)), airLookAt(t), airLookAt(minOf(t + 1, airTicks)), fov)
             yield(Unit)
         }
         cue("glacier.crack", catchLook, 2f, 1.35f)
         f.farSound("nivaris.wing", at(catchQ), 5f, 0.7f)
-        val hangTicks = 15
-        val hangEnd = catchQ + hangTicks * 0.91
-        val hangLookEnd = CarryGrip.at(spine(hangEnd), 0, 0f).feet
-        val hangCamEnd = hangLookEnd.add(11.0, 5.0, 4.0)
         for (t in 1..hangTicks) {
             if (t == 4) {
                 a.play(AriusPose.IDLE)
@@ -1055,11 +1099,9 @@ class Scenes(private val f: EirholmFight) {
             val positions = riders.indices.map { i -> CarryGrip.at(points, i, 0f).feet }
             frame(q, grip = 1f, positions = positions)
             // Keep camera on the same MotionClient timeline as the spine/riders so there is zero relative wobble.
-            val u0 = ((t - 1).toDouble() / hangTicks).let { it * it * (3.0 - 2.0 * it) }
-            val u1 = (t.toDouble() / hangTicks).let { it * it * (3.0 - 2.0 * it) }
-            val look0 = positions.firstOrNull()?.add(0.0, 0.85, 0.0) ?: CarryGrip.at(points, 0, 0f).feet.add(0.0, 0.85, 0.0)
-            val look1 = CarryGrip.at(spine(minOf(hangEnd, q + 0.91)), 0, 0f).feet.add(0.0, 0.85, 0.0)
-            scene.track(catchCam.lerp(hangCamEnd, u0), catchCam.lerp(hangCamEnd, u1), look0, look1, 53.0 + 6.0 * u0)
+            val (cam0, look0) = chaseView(q - 0.91)
+            val (cam1, look1) = chaseView(q)
+            scene.track(cam0, cam1, look0, look1, 62.0)
             yield(Unit)
         }
         ownsAnchor.clear()
@@ -1094,11 +1136,21 @@ class Scenes(private val f: EirholmFight) {
         }
         val riderShotStart = distance(f.abs(Vec3d(-103.0, 40.0, -77.0)))
         val riderShotEnd = riderShotStart + 64.0
-        val pickupShotEnd = minOf(riderShotStart - 6.0, boardEndQ + 14.0)
-        val pickupCam0 = f.abs(Vec3d(-1.5, 14.5, -42.0))
-        val pickupCam1 = f.abs(Vec3d(-13.0, 26.5, -44.0))
-        val pickupLook0 = perch.add(-3.0, 7.5, -1.0)
-        val pickupLook1 = boardLand.add(0.0, 1.4, 0.0)
+        // Nach dem Aufspringen geht die Verfolgerfahrt weich in die weite Reiseeinstellung über (kein Sprung).
+        val chaseBlendFrom = boardEndQ + 8.0
+        val chaseBlendTo = minOf(riderShotStart, chaseBlendFrom + 44.0)
+        fun travelView(qNow: Double): Pair<Vec3d, Vec3d> {
+            val look = at(qNow).subtract(direction(qNow).multiply(8.0)).add(0.0, 2.5, 0.0)
+            return look.add(0.0, 12.0, 28.0) to look
+        }
+        fun pickupView(qNow: Double): Pair<Vec3d, Vec3d> {
+            val (cam, look) = chaseView(qNow)
+            val b = ((qNow - chaseBlendFrom) / (chaseBlendTo - chaseBlendFrom).coerceAtLeast(1.0)).coerceIn(0.0, 1.0)
+                .let { it * it * (3.0 - 2.0 * it) }
+            if (b <= 0.0) return cam to look
+            val (farCam, farLook) = travelView(qNow)
+            return cam.lerp(farCam, b) to look.lerp(farLook, b)
+        }
         val totalTravelTicks = kotlin.math.ceil((rollStart - q) / cruise).toInt() + 40
         // Single uninterrupted Hold for the entire carry flight (eliminates periodic drop/freeze hitches every 65 ticks).
         for (p in riders) ownFor(p, totalTravelTicks)
@@ -1146,12 +1198,11 @@ class Scenes(private val f: EirholmFight) {
             // Drive every camera segment of the carry flight on the exact same MotionClient timeline as the spine & riders.
             val qNext = minOf(rollStart, q + cruise)
             when {
-                q < pickupShotEnd -> {
-                    val span = (pickupShotEnd - hangEnd).coerceAtLeast(1.0)
-                    val s0 = ((qPrev - hangEnd) / span).coerceIn(0.0, 1.0).let { it * it * (3.0 - 2.0 * it) }
-                    val s1 = ((q - hangEnd) / span).coerceIn(0.0, 1.0).let { it * it * (3.0 - 2.0 * it) }
-                    scene.track(pickupCam0.lerp(pickupCam1, s0), pickupCam0.lerp(pickupCam1, s1),
-                        pickupLook0.lerp(pickupLook1, s0), pickupLook0.lerp(pickupLook1, s1), 66.0 - 10.0 * s0)
+                q < riderShotStart -> {
+                    val (cam0, look0) = pickupView(qPrev)
+                    val (cam1, look1) = pickupView(q)
+                    val b = ((q - chaseBlendFrom) / (chaseBlendTo - chaseBlendFrom).coerceAtLeast(1.0)).coerceIn(0.0, 1.0)
+                    scene.track(cam0, cam1, look0, look1, 62.0 + 3.0 * b)
                 }
                 q in riderShotStart..<riderShotEnd -> {
                     val from = CarryGrip.at(spine(q), 0, 0f).feet
