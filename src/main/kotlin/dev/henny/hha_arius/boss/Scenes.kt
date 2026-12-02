@@ -206,7 +206,7 @@ class Scenes(private val f: EirholmFight) {
      *   Klinge im Detail, während der Wind sich umkehrt; Rückweg zur Spielerkamera **bevor** die Ansage beginnt. Die
      *   Ansage behält ihre vollen 60 Ticks, die Spieler haben die Steuerung.
      * * Nach dem Treffer (Schaden ist schon verrechnet): Stille auf Arius, dann die weite Totale, in der die Osthälfte des
-     *   Tempels abgleitet, und ohne Schnitt weiter in den Tritt durchs Tor ([kick]), bis Nivaris' Auftritt übernimmt.
+     *   Tempels abgleitet, und ohne Schnitt weiter in den Windstoß durchs Tor ([windBlast]), bis Nivaris' Auftritt übernimmt.
      */
     fun theCut(): Script = script {
         val a = f.arius ?: return@script
@@ -308,27 +308,16 @@ class Scenes(private val f: EirholmFight) {
         if (isSplitActive) return
         val z0 = (ArenaLayout.SPIRE.z - FarPlan.MASSIF_R - 6).toInt()
         val z1 = (ArenaLayout.SPIRE.z + FarPlan.MASSIF_R + 6).toInt()
-        val cutX = kotlin.math.floor(ArenaLayout.CUT_X).toInt()
-        val maxY = ArenaLayout.SPIRE_TOP + 38
-        val collected = ArrayList<Pair<BlockPos, net.minecraft.block.BlockState>>(48_000)
-        val pos = BlockPos.Mutable()
-        for (z in z0..z1) {
-            for (dx in -8..8) {
-                val x = cutX + dx
-                if (FarPlan.inCore(x, z)) continue
-                for (y in 0..maxY) {
-                    if (!SplitRecovery.inCutPlane(x, y, z)) continue
-                    pos.set(f.origin.x + x, f.origin.y + y, f.origin.z + z)
-                    val st = f.world.getBlockState(pos)
-                    if (!st.isAir) collected.add(pos.toImmutable() to st)
-                }
-            }
-        }
+        val (collected, glaze) = collectSplit(z0, z1)
         if (collected.isEmpty()) return
-        SplitRecovery.saveSnapshot(f.world, f.slot, z0, z1, collected)
-        activeSplit = collected
+        val originals = ArrayList<Pair<BlockPos, net.minecraft.block.BlockState>>(collected.size + glaze.size)
+        originals.addAll(collected)
+        for ((bp, _) in glaze) originals.add(bp to f.world.getBlockState(bp))
+        SplitRecovery.saveSnapshot(f.world, f.slot, z0, z1, originals)
+        activeSplit = originals
         splitActive = true
         for ((p, _) in collected) f.edits.clear(p)
+        for ((p, st) in glaze) f.edits.set(p, st)
     }
 
     /** Stellt alle noch gespaltenen Blöcke sofort exakt wieder her (Abbruch, Überspringen oder Sicherheitspfad). */
@@ -350,105 +339,162 @@ class Scenes(private val f: EirholmFight) {
     }
 
     /**
-     * Der Weiße Horizont nach dem Schlag (1.13.0):
-     * 1. **Totale**: Arius holt aus, die horizontale Schneide zieht einmal über den Tempel und verblasst.
-     * 2. **Hoch über dem Tempel**: Blick die Naht entlang in das Massiv; schlanke, feine Frostschleier (nie fette
-     *    Wolken) zeichnen die Schnittkante nach.
-     * 3. **Spaltung von Berg UND Gipfelarena**: weite Totale von Fuß bis Horn — der Schnitt teilt Massiv, Weg,
-     *    Gipfelarena, Ringmauer, Eiskrone und Horn sauber in zwei Hälften.
-     * 4. **Nahblick auf die gespaltene Gipfelarena**: unmissverständlicher Blick über die geteilte Arena.
-     * 5. **Goldene Yang-Wiederherstellung**: eine leuchtende goldene Yang-Welle steigt vom Fuß bis zum Gipfel auf und
-     *    fügt jeden einzelnen Block exakt in seinen Originalzustand zurück; nichts bleibt zerstört (auch bei Absturz).
-     * 6. **Whiteout** zurück in den Tempel → [kick].
+     * Der Weiße Horizont nach dem Schlag (seit 1.15.16 neu geschnitten; Spieler: „er zeigt, wie es anfängt, dann kommt ein
+     * neuer Shot, wo es WIEDER am Anfang ist, und rattert auf einmal sehr schnell durch“):
+     * 1. **Eine durchgehende Kranfahrt** statt zwei Einstellungen: Titel über dem Tempel, die Lichtklinge jagt über das
+     *    Plateau, beißt am Bergfuß an (ohne Neustart: die Bergklinge übernimmt dort, wo die Plateauklinge ankommt) und
+     *    steigt in lesbarem Tempo ([SplitRecovery.cleaveProgress], [CLEAVE_TICKS]) über Flanke, Gipfelarena und Horn;
+     *    die Kamera steigt dabei weich mit zurück in die weite Totale von Fuß bis Horn und folgt der Klinge.
+     * 2. **Ausklang** in derselben Totale: Frostschleier quellen aus der Kluft, der Berg zittert nach.
+     * 3. **Anflug ohne Schnitt** auf die gespaltene Gipfelarena mit dem zur Spitze verjüngten Keil durch das Horn.
+     * 4. **Whiteout** zurück in den Tempel → [windBlast].
+     * Die goldene Yang-Wiederherstellung folgt später in der Jagd ([restoreWithYang]).
      */
     private fun cutAftermath(post: CineScene, vantage: Vantage, a: AriusEntity, stand: Vec3d): Script = script {
         val foot = ArenaLayout.SPIRE.z - FarPlan.MASSIF_R
         val lookout = f.abs(Vec3d(ArenaLayout.CUT_X - 38.0, 0.0, foot - 34.0))
         val x = ArenaLayout.CUT_X
         val spireZ = ArenaLayout.SPIRE.z.toDouble()
+        val z0 = (ArenaLayout.SPIRE.z - FarPlan.MASSIF_R - 6).toInt()
+        val z1 = (ArenaLayout.SPIRE.z + FarPlan.MASSIF_R + 6).toInt()
+        val zSpan = (z1 - z0 + 1).toDouble()
         MusicCue.play(f, "horizon", 28)
         vantage.move(lookout)
         f.atmos(dev.henny.hha_arius.net.AtmosMode.CLEAR, 8)
-        val seamTo = f.abs(Vec3d(x, 0.0, foot + 6.0))
-        // 1) Über dem Tempel folgt die Kamera dem senkrechten Schnitt bis exakt an den Bergfuß (26 Ticks, nahtlos in Shot 2).
         val gateZ = -32.0
         val plateauSpan = (foot - gateZ).coerceAtLeast(96.0)
+        val mid = f.abs(Vec3d(x, 90.0, spireZ - 40.0))
+        val seamTo = f.abs(Vec3d(x, 0.0, foot + 6.0))
+        // Zeitachse der Kranfahrt: Plateaulauf, dann (1 Tick überlappend) die Bergspaltung, dann kurzer Halt.
+        val run = PLATEAU_TICKS
+        val splitAt = run - 1
+        val total = splitAt + CLEAVE_TICKS + 10
         shown {
             for (p in f.audience()) dev.henny.hha.logic.boss.Cine.title(listOf(p), "hha_arius.feat.white_horizon", "hha_arius.feat.white_horizon.sub", 36)
             f.fxAll(FxKind.FLASH, stand, a = 0.24f, life = 6)
-            f.fxAll(FxKind.HORIZON, f.abs(Vec3d(x, 0.0, gateZ)), Vec3d(0.0, 0.0, 1.0), a = plateauSpan.toFloat(), b = 4f, life = 28)
+            f.fxAll(FxKind.HORIZON, f.abs(Vec3d(x, 0.0, gateZ)), Vec3d(0.0, 0.0, 1.0), a = plateauSpan.toFloat(), b = 4f, life = run + 2)
             f.farSound("white_line.release", seamTo, 3.0f, 0.65f)
         }
-        post.line(
-            f.abs(Vec3d(x - 18.0, 42.0, -82.0)), f.abs(Vec3d(x - 14.0, 56.0, -52.0)),
-            f.abs(Vec3d(x, 12.0, -4.0)), f.abs(Vec3d(x, 82.0, foot + 56.0)), 26, 68.0, 62.0,
-        )
-        wait(26)
-        // 2) Weite Totale von Fuß bis Horn: Die senkrechte Lichtklinge schneidet 1:1 synchron zu den Z-Scheiben durch den Berg.
-        // Alle Kamera- und Blickpunkte liegen mit >20 Blöcken Sicherheitsabstand strikt vor/über dem Massiv.
-        val mid = f.abs(Vec3d(x, 90.0, spireZ - 40.0))
+        // Wo steht die Schneide gerade (relativ, auf der Oberfläche)? Plateau: beschleunigend bis zum Fuß; Berg: gemeinsamer Takt.
+        fun head(tick: Int): Vec3d {
+            val u = (tick / run.toDouble()).coerceIn(0.0, 1.0)
+            val plateau = gateZ + plateauSpan * (0.12 * u + 0.88 * u * (0.65 + 0.35 * u))
+            val z = if (tick < splitAt) plateau else maxOf(plateau, z0 + zSpan * SplitRecovery.cleaveProgress((tick - splitAt + 1.0) / CLEAVE_TICKS))
+            val zc = z.coerceAtMost(spireZ + 6.0)
+            val ground = FarPlan.massifH(kotlin.math.abs(zc - spireZ)).coerceAtLeast(0.0)
+            return Vec3d(x, ground.coerceAtMost(FarPlan.SHOULDER_Y + 18.0) + 4.0, zc)
+        }
+        // Kranfahrt: tief über dem Tempel die Naht entlang -> hoch und zurück in die Totale von Fuß bis Horn.
+        // Alle Kamerapunkte liegen nördlich des Tempels und weit vor dem Massiv (Geländeschutz greift zusätzlich).
+        val camFrom = Vec3d(x - 18.0, 42.0, -84.0)
+        val camTo = Vec3d(x - 52.0, 150.0, foot - 146.0)
+        val frame = Vec3d(x, 122.0, spireZ - 74.0)
+        fun ease(k: Double) = k.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
+        var look = head(0).lerp(Vec3d(x, 12.0, -4.0), 0.5)
+        var camTick = 0
+        fun stepCam() {
+            val k0 = ease(camTick / total.toDouble())
+            val k1 = ease((camTick + 1) / total.toDouble())
+            val l0 = look
+            // Blick: der Schneide nach, mit wachsendem Anteil auf die Gesamtform des Berges (bleibt ganz im Bild);
+            // weich nachgeführt, damit das Anbeißen am Fuß die Kamera nicht ruckartig abbremst.
+            val want = head(camTick + 1).lerp(frame, 0.25 + 0.45 * k1)
+            look = look.lerp(want, 0.22)
+            post.track(f.abs(camFrom.lerp(camTo, k0)), f.abs(camFrom.lerp(camTo, k1)), f.abs(l0), f.abs(look), 68.0 - 8.0 * k0)
+            camTick++
+        }
+        for (i in 0 until splitAt) {
+            stepCam()
+            yield(Unit)
+        }
+        // Grollen unter dem Anbeißen, dann gestaffeltes Fels- & Eisknirschen an den Landmarken (Nordflanke, Schulter,
+        // Horn, Südflanke, Durchbruch), auf den neuen Takt umgerechnet.
         shown {
             f.farSound("cut.split", mid, 4.8f, 0.62f)
-            // Tiefes Grollen unter dem Spalten: Fels und Eis geben nach.
             f.farVanilla(net.minecraft.sound.SoundEvents.AMBIENT_BASALT_DELTAS_ADDITIONS.value(), mid, 4.0f, 0.5f)
         }
-        post.line(
-            f.abs(Vec3d(x - 60.0, 134.0, foot - 158.0)), f.abs(Vec3d(x - 44.0, 156.0, foot - 138.0)),
-            f.abs(Vec3d(x, 96.0, spireZ - 118.0)), f.abs(Vec3d(x, 162.0, spireZ - 58.0)), 56, 64.0, 58.0,
-        )
-        // Zuerst alle Blöcke der gesamten Schnitt-Ebene (inkl. Gipfelarena, Mauer, Krone & Horn) sichern und linear in Z spalten!
-        // Gestaffeltes Fels- & Eisknirschen exakt an den Landmarken (Nordflanke, Schulter, Horn, Südflanke, Durchbruch).
-        yieldAll(splitFull(animate = true, slices = 24, playSounds = false) { slice ->
+        val marks = intArrayOf(8, 26, 44, 56, 66).map { it * CLEAVE_TICKS / 72 }
+        yieldAll(splitFull(animate = true, slices = CLEAVE_TICKS, playSounds = false) { slice ->
+            stepCam()
             shown {
                 when (slice) {
-                    3 -> {
+                    marks[0] -> {
                         f.farSound("glacier.crack", mid, 3.4f, 0.68f)
                         f.farVanilla(net.minecraft.sound.SoundEvents.BLOCK_DEEPSLATE_BREAK, mid, 3.0f, 0.52f)
                     }
-                    8 -> {
+                    marks[1] -> {
                         f.farSound("ridge.break", mid, 3.2f, 0.58f)
                         f.farVanilla(net.minecraft.sound.SoundEvents.BLOCK_BASALT_BREAK, mid, 3.2f, 0.48f)
                     }
-                    12 -> {
+                    marks[2] -> {
                         f.farSound("glacier.crack", mid, 3.8f, 0.56f)
                         f.farVanilla(net.minecraft.sound.SoundEvents.BLOCK_GLASS_BREAK, mid, 2.6f, 0.46f)
                     }
-                    17 -> {
+                    marks[3] -> {
                         f.farSound("ridge.break", mid, 3.0f, 0.66f)
                         f.farVanilla(net.minecraft.sound.SoundEvents.BLOCK_DEEPSLATE_BREAK, mid, 2.8f, 0.44f)
                     }
-                    22 -> {
-                        f.farSound("glacier.collapse", mid, 4.4f, 0.46f)
-                    }
+                    marks[4] -> f.farSound("glacier.collapse", mid, 4.4f, 0.46f)
                 }
             }
         })
-        for (i in 24 until 56) {
-            if (i % 14 == 0) f.calls.roomShake(lookout, 4.5f - i / 24f, 200f)
-            shown {
-                when (i) {
-                    32 -> {
-                        f.farVanilla(net.minecraft.sound.SoundEvents.BLOCK_BASALT_BREAK, mid, 2.2f, 0.40f)
-                        f.farSound("seal.blizzard", mid, 2.4f, 0.55f)
-                    }
-                    44 -> f.farSound("glacier.crack", mid, 1.9f, 0.50f)
-                }
-            }
+        // 2) Ausklang in derselben Totale: die Kamera kommt zur Ruhe, der Berg zittert nach.
+        for (i in 0 until 10) {
+            stepCam()
+            if (i == 0) f.calls.roomShake(lookout, 3.5f, 200f)
+            if (i == 6) shown { f.farSound("seal.blizzard", mid, 2.4f, 0.55f) }
             yield(Unit)
         }
-        // 3) Freier, hoher Überblick über die gespaltene Gipfelarena: Kamera und Blicklinie bleiben überall >12 Blöcke über
-        //    Eiskrone, Ringmauer und zentralem Eishorn (Blickpunkt strikt im freien Luftraum vor dem Horn, nie darin).
+        // 3) Ohne Schnitt weiter: Die Kamera fliegt aus der Totalen hoch über die Nordflanke heran und schwenkt seitlich
+        //    über die gespaltene Gipfelarena (bis 1.15.15 ein harter Schnitt, nach dem die Gipfelarena erst Stück für Stück
+        //    nachlud). Bahn und Blick bleiben überall >12 Blöcke über Flanke, Eiskrone, Ringmauer und Horn; der Blickpunkt
+        //    liegt strikt im freien Luftraum vor dem Horn.
         val summitY = FarPlan.SHOULDER_Y
-        post.line(
-            f.abs(Vec3d(x + 32.0, summitY + 56.0, spireZ - 88.0)), f.abs(Vec3d(x - 24.0, summitY + 60.0, spireZ - 86.0)),
-            f.abs(Vec3d(x, summitY + 19.0, spireZ - 18.0)), f.abs(Vec3d(x, summitY + 22.0, spireZ - 16.0)), 44, 58.0, 55.0,
-        )
+        val sweepFrom = Vec3d(x + 32.0, summitY + 56.0, spireZ - 88.0)
+        val sweepTo = Vec3d(x - 24.0, summitY + 60.0, spireZ - 86.0)
+        val summitLook0 = Vec3d(x, summitY + 19.0, spireZ - 18.0)
+        val summitLook1 = Vec3d(x, summitY + 22.0, spireZ - 16.0)
+        // Catmull-Rom durch Totale -> Anflug -> Seitschwenk, nach Bogenlänge abgetastet: gleichmäßige, ruckfreie Fahrt.
+        val knots = listOf(camTo.multiply(2.0).subtract(sweepFrom), camTo, sweepFrom, sweepTo, sweepTo.multiply(2.0).subtract(sweepFrom))
+        fun spline(u: Double): Vec3d {
+            val seg = (u * 2.0).toInt().coerceIn(0, 1)
+            val t = u * 2.0 - seg
+            val p0 = knots[seg]; val p1 = knots[seg + 1]; val p2 = knots[seg + 2]; val p3 = knots[seg + 3]
+            val t2 = t * t; val t3 = t2 * t
+            fun c(a: Double, b: Double, cc: Double, d: Double) = 0.5 * (2 * b + (-a + cc) * t + (2 * a - 5 * b + 4 * cc - d) * t2 + (-a + 3 * b - 3 * cc + d) * t3)
+            return Vec3d(c(p0.x, p1.x, p2.x, p3.x), c(p0.y, p1.y, p2.y, p3.y), c(p0.z, p1.z, p2.z, p3.z))
+        }
+        val samples = 200
+        val arc = DoubleArray(samples + 1)
+        for (i in 1..samples) arc[i] = arc[i - 1] + spline(i / samples.toDouble()).distanceTo(spline((i - 1) / samples.toDouble()))
+        val flyLen = arc[samples]
+        val approachLen = arc[samples / 2]
+        fun at(dist: Double): Vec3d {
+            var i = 1
+            while (i < samples && arc[i] < dist) i++
+            val f0 = arc[i - 1]
+            val k = if (arc[i] > f0) ((dist - f0) / (arc[i] - f0)).coerceIn(0.0, 1.0) else 0.0
+            return spline((i - 1 + k) / samples)
+        }
+        val flyTicks = 84
+        val wideLook = look
+        fun flyLook(dist: Double): Vec3d = if (dist <= approachLen) {
+            wideLook.lerp(summitLook0, ease(dist / approachLen))
+        } else {
+            summitLook0.lerp(summitLook1, ((dist - approachLen) / (flyLen - approachLen)).coerceIn(0.0, 1.0))
+        }
         shown { f.sceneText("cut_after") }
         // Fortschritt still vergeben (frame=task, show_toast=false -> kein Achievement-Fanfaren-Sound über der Szene).
         for (id in f.cutSurvivors) f.server.playerManager.getPlayer(id)?.let { Advancements.grant(it, "under_the_line") }
-        wait(6)
-        shown { f.farSound("glacier.crack", mid, 1.1f, 0.44f) }
-        wait(38)
+        for (i in 0 until flyTicks) {
+            val d0 = flyLen * ease(i / flyTicks.toDouble())
+            val d1 = flyLen * ease((i + 1) / flyTicks.toDouble())
+            post.track(f.abs(at(d0)), f.abs(at(d1)), f.abs(flyLook(d0)), f.abs(flyLook(d1)), 60.0 - 5.0 * ease(i / flyTicks.toDouble()))
+            if (i == 40) shown { f.farSound("glacier.crack", mid, 1.1f, 0.44f) }
+            yield(Unit)
+        }
+        post.rawLine(f.abs(sweepTo), f.abs(sweepTo.add(-1.0, 0.4, 0.0)), f.abs(summitLook1), f.abs(summitLook1.add(0.0, 0.3, 0.0)), 14, 55.0, 55.0)
+        wait(10)
         // 4) Whiteout: zurück in den Tempel.
         shown { f.farSound("seal.blizzard", lookout, 2.6f, 0.62f) }
         f.atmos(dev.henny.hha_arius.net.AtmosMode.BLIZZARD, 16)
@@ -456,37 +502,26 @@ class Scenes(private val f: EirholmFight) {
         wait(20)
         vantage.restore()
         wait(4)
-        yieldAll(kick(post))
+        yieldAll(windBlast(post))
     }
 
     /**
      * Sammelt alle Nicht-Luft-Blöcke entlang der gesamten Schnittebene (x ≈ [ArenaLayout.CUT_X], von Bergfuß bis über
      * Gipfelarena, Ringmauer, Eiskrone und Horn), sichert sie absturzsicher über [SplitRecovery] und spaltet sie in
-     * [slices] sauberen Scheiben von Norden nach Süden.
+     * [slices] sauberen Scheiben von Norden nach Süden. Die freigelegten Schnittflächen werden dabei mit Frost glasiert
+     * ([collectSplit]).
      */
     fun splitFull(animate: Boolean = true, slices: Int = 24, playSounds: Boolean = true, onSlice: ((Int) -> Unit)? = null): Script = script {
         val z0 = (ArenaLayout.SPIRE.z - FarPlan.MASSIF_R - 6).toInt()
         val z1 = (ArenaLayout.SPIRE.z + FarPlan.MASSIF_R + 6).toInt()
-        val cutX = kotlin.math.floor(ArenaLayout.CUT_X).toInt()
-        val maxY = ArenaLayout.SPIRE_TOP + 38
-        val collected = ArrayList<Pair<BlockPos, net.minecraft.block.BlockState>>(48_000)
-        val pos = BlockPos.Mutable()
-        for (z in z0..z1) {
-            for (dx in -8..8) {
-                val x = cutX + dx
-                if (FarPlan.inCore(x, z)) continue
-                for (y in 0..maxY) {
-                    if (!SplitRecovery.inCutPlane(x, y, z)) continue
-                    pos.set(f.origin.x + x, f.origin.y + y, f.origin.z + z)
-                    val st = f.world.getBlockState(pos)
-                    if (!st.isAir) collected.add(pos.toImmutable() to st)
-                }
-            }
-        }
+        val (collected, glaze) = collectSplit(z0, z1)
         if (collected.isEmpty()) return@script
-        // Zuerst dauerhaft auf Platte sichern (Absturzsicherheit mitten in der Szene!).
-        SplitRecovery.saveSnapshot(f.world, f.slot, z0, z1, collected)
-        activeSplit = collected
+        // Zuerst dauerhaft auf Platte sichern (Absturzsicherheit mitten in der Szene!): geschnittene UND glasierte Blöcke.
+        val originals = ArrayList<Pair<BlockPos, net.minecraft.block.BlockState>>(collected.size + glaze.size)
+        originals.addAll(collected)
+        for ((bp, _) in glaze) originals.add(bp to f.world.getBlockState(bp))
+        SplitRecovery.saveSnapshot(f.world, f.slot, z0, z1, originals)
+        activeSplit = originals
         splitActive = true
         if (animate) {
             val footStart = f.abs(Vec3d(ArenaLayout.CUT_X, 0.0, z0.toDouble()))
@@ -502,22 +537,90 @@ class Scenes(private val f: EirholmFight) {
         val zSpan = (z1 - z0 + 1).coerceAtLeast(1)
         if (slices <= 1) {
             for ((bp, _) in collected) f.edits.clear(bp)
+            for ((bp, st) in glaze) f.edits.set(bp, st)
             onSlice?.invoke(0)
         } else {
-            // Lineare Z-Scheiben statt gleicher Blockzahl: so bleibt die physische Kluft 1:1 synchron zur Lichtklinge
-            // (vorher eilte der dünne Nordfuß der Klinge um ~70 Blöcke voraus).
-            val buckets = Array(slices) { ArrayList<BlockPos>() }
-            for ((bp, _) in collected) {
+            // Z-Scheiben im gemeinsamen Takt ([SplitRecovery.cleaveProgress]) statt gleicher Blockzahl: so bleibt die
+            // physische Kluft 1:1 synchron zur Lichtklinge auf dem Client (gleiche Kurve, gleiche Tickzahl).
+            val reach = IntArray(slices) { i -> z0 + kotlin.math.ceil(SplitRecovery.cleaveProgress((i + 1.0) / slices) * zSpan).toInt() }
+            fun bucketOf(bp: BlockPos): Int {
                 val relZ = bp.z - f.origin.z
-                val b = (((relZ - z0) * slices) / zSpan).coerceIn(0, slices - 1)
-                buckets[b].add(bp)
+                var b = 0
+                while (b < slices - 1 && reach[b] <= relZ) b++
+                return b
             }
+            val cuts = Array(slices) { ArrayList<BlockPos>() }
+            val glazes = Array(slices) { ArrayList<Pair<BlockPos, net.minecraft.block.BlockState>>() }
+            for ((bp, _) in collected) cuts[bucketOf(bp)].add(bp)
+            for (g in glaze) glazes[bucketOf(g.first)].add(g)
             for (slice in 0 until slices) {
-                for (bp in buckets[slice]) f.edits.clear(bp)
+                for (bp in cuts[slice]) f.edits.clear(bp)
+                for ((bp, st) in glazes[slice]) f.edits.set(bp, st)
                 onSlice?.invoke(slice)
                 yield(Unit)
             }
         }
+    }
+
+    /**
+     * Schnittmenge zwischen [z0] und [z1] (relativ): links alle Nicht-Luft-Blöcke der Schnittebene ([SplitRecovery.inCutPlane]),
+     * rechts die Frostglasur der freigelegten Schnittflächen mit ihrem neuen Zustand. Seit 1.15.16 (Spieler: „das Innere,
+     * das gespalten wird, sieht stellenweise komisch aus“): Jeder feste Block, der seitlich an den Spalt grenzt (außer der
+     * obersten, begehbaren Lage), wird zu Packeis mit großen Blaueis-Flecken, statt Gesteinsstreifen, Kettenreste, Laternen
+     * und Höhlenanschnitte zu zeigen; Boden und Absätze der Kluft liegen unter frischem Schnee. So wirken die Innenwände
+     * wie von der Frostklinge geglättet. Die Glasur ist Teil des Backups und wird mit dem Yang wiederhergestellt.
+     */
+    private fun collectSplit(z0: Int, z1: Int): Pair<ArrayList<Pair<BlockPos, net.minecraft.block.BlockState>>, ArrayList<Pair<BlockPos, net.minecraft.block.BlockState>>> {
+        val cutX = kotlin.math.floor(ArenaLayout.CUT_X).toInt()
+        val maxY = ArenaLayout.SPIRE_TOP + 38
+        val collected = ArrayList<Pair<BlockPos, net.minecraft.block.BlockState>>(48_000)
+        val glaze = LinkedHashMap<Long, Pair<BlockPos, net.minecraft.block.BlockState>>(24_000)
+        val pos = BlockPos.Mutable()
+        val side = BlockPos.Mutable()
+        val dirs = arrayOf(intArrayOf(1, 0), intArrayOf(-1, 0), intArrayOf(0, 1), intArrayOf(0, -1))
+        val snow = net.minecraft.block.Blocks.SNOW_BLOCK.defaultState
+        for (z in z0..z1) {
+            for (dx in -8..8) {
+                val x = cutX + dx
+                if (FarPlan.inCore(x, z)) continue
+                // Ab CUT_FLOOR: Die unterste Lage des Massivs bleibt als Spaltboden stehen (darunter läge Weltgelände,
+                // das die Absturz-Wiederherstellung aus dem Bauplan nicht kennt).
+                for (y in CUT_FLOOR..maxY) {
+                    if (!SplitRecovery.inCutPlane(x, y, z)) continue
+                    pos.set(f.origin.x + x, f.origin.y + y, f.origin.z + z)
+                    val st = f.world.getBlockState(pos)
+                    if (!st.isAir) collected.add(pos.toImmutable() to st)
+                    // Boden und Absätze im Spalt (nach oben frei): frischer Schnee statt Gestein.
+                    if (y - 1 < CUT_FLOOR || !SplitRecovery.inCutPlane(x, y - 1, z)) {
+                        side.set(pos.x, pos.y - 1, pos.z)
+                        val bs = f.world.getBlockState(side)
+                        if (!bs.isAir && bs.isOpaqueFullCube) glaze[side.asLong()] = side.toImmutable() to snow
+                    }
+                    for (d in dirs) {
+                        val nx = x + d[0]
+                        val nz = z + d[1]
+                        if (nz < z0 || nz > z1 || FarPlan.inCore(nx, nz) || SplitRecovery.inCutPlane(nx, y, nz)) continue
+                        side.set(f.origin.x + nx, f.origin.y + y, f.origin.z + nz)
+                        if (side.asLong() in glaze) continue
+                        val ns = f.world.getBlockState(side)
+                        if (ns.isAir || !ns.isOpaqueFullCube) continue
+                        // Die oberste Lage (darüber frei) behält Schnee, Fels oder Weg: kein rutschiges Eis an der Kante.
+                        if (!f.world.getBlockState(side.up()).isOpaqueFullCube) continue
+                        glaze[side.asLong()] = side.toImmutable() to glazeState(nx, y, nz)
+                    }
+                }
+            }
+        }
+        return collected to ArrayList(glaze.values)
+    }
+
+    /** Frostglasur einer Schnittfläche: ruhiges Packeis mit großen (4×4) Blaueis-Flecken, nie Rauschen. */
+    private fun glazeState(x: Int, y: Int, z: Int): net.minecraft.block.BlockState {
+        var h = (Math.floorDiv(y, 4) * 73_856_093) xor (Math.floorDiv(z, 4) * 19_349_663) xor ((if (x > ArenaLayout.CUT_X) 1 else 2) * 83_492_791)
+        h = h xor (h ushr 13)
+        h *= 0x5bd1e995
+        h = h xor (h ushr 15)
+        return if ((h and 0xFF) < 46) net.minecraft.block.Blocks.BLUE_ICE.defaultState else net.minecraft.block.Blocks.PACKED_ICE.defaultState
     }
 
     /**
@@ -564,33 +667,35 @@ class Scenes(private val f: EirholmFight) {
 
     /** Kompatibilitäts-Helfer für Einzeltests (spaltet sofort ohne Animation). */
     fun split(animate: Boolean = true) {
-        f.task(splitFull(animate = animate, slices = if (animate) 24 else 1))
+        f.task(splitFull(animate = animate, slices = if (animate) CLEAVE_TICKS else 1))
     }
 
     /**
-     * Übergang I → II, Teil 1: Er wirft alle aus dem Tempel (seit 1.10.0 neu inszeniert, Crix: „die Szene, wo er dich
-     * aus dem Tempel haut, ist immer noch schlecht“). Läuft in der Kamera-Szene von [theCut], kein Schaden. Alles hängt
-     * an der Torachse, damit Bildaufbau und Flugbahnen feststehen:
-     * 1. **Aufbau** (aus dem Weiß, 40 Ticks): Über die Schultern der Spieler, die im Mittelgang vor dem Tor stehen, der
-     *    Blick nach Norden auf ihn auf der Altarstufe. Der Wind sammelt sich, die Zeile „Raus.“, die Kamera drückt leise
-     *    heran.
-     * 2. **Windschritt** (8 Ticks): Schnitt halbhoch aus dem Gang; er reißt in einer Lichtspur vor sie.
-     * 3. **Aufprallbild** (12 Ticks): von schräg oben hinter ihm – Blitz, Zeitlupe, die Musik reißt ab, alle hängen
-     *    in der Luft (Treffer-Stopp).
-     * 4. **Flug**: Jeder fliegt in lesbarem Bogen durch die Toröffnung (Bahn so gelegt, dass sie die Öffnung trifft, Scheitel
+     * Übergang I → II, Teil 1: Er wirft alle aus dem Tempel. Seit 1.15.16 mit einem **Windstoß** aus Solvanes Klinge statt
+     * eines Tritts (Spieler: „er kann mit einem Tritt nicht vier Leute treffen“): ein Hieb, eine Wand aus Frostwind, die den
+     * ganzen Mittelgang füllt und alle gemeinsam durchs Tor schleudert. Läuft in der Kamera-Szene von [theCut], kein Schaden.
+     * Alles hängt an der Torachse, damit Bildaufbau und Flugbahnen feststehen:
+     * 1. **Aufbau** (aus dem Weiß, 24 Ticks): Über die Schultern der Spieler, die im Mittelgang vor dem Tor stehen, der
+     *    Blick nach Norden auf ihn auf der Altarstufe; die Zeile „Raus.“.
+     * 2. **Ausholen** (20 Ticks, [AriusPose.STRIP_SLASH]): Ganzkörper-Halbtotale; er nimmt die Klinge tief zurück, Schnee
+     *    und Frostbänder ziehen in die Schneide, ein Sog-Ring schließt sich um seine Füße, kurz vor dem Hieb wird es still.
+     * 3. **Stoß** (hinter und über der Gruppe, Blick den Gang hinauf): der flache Sichelhieb, die Windwand rollt auf die
+     *    Gruppe zu und wird dabei so breit wie der Gang.
+     * 4. **Erfasst** (Treffer-Stopp in derselben Einstellung): alle hängen zugleich in der Wand, dahinter Arius mit
+     *    ausgestreckter Klinge.
+     * 5. **Flug**: Jeder fliegt in lesbarem Bogen durch die Toröffnung (Bahn so gelegt, dass sie die Öffnung trifft, Scheitel
      *    unter dem Torsturz) auf seinen Landeplatz; die **Verfolgerkamera** hängt hinter dem eigenen Körper.
-     * 5. **Aufprall und Aufstehen** ([dev.henny.hha_arius.client.fx.KickAnim], für alle sichtbar): Schnee stiebt, die Kamera
-     *    bleibt tief beim Spieler, der Blick endet zum Tempel (nicht noch einmal auf den Berg). Arius kehrt außerhalb des
-     *    Bildes auf die stehengebliebene Stufe zurück.
+     * 6. **Aufprall und Aufstehen** ([dev.henny.hha_arius.client.fx.KickAnim], für alle sichtbar): Schnee stiebt, die Kamera
+     *    bleibt tief beim Spieler, der Blick endet zum Tempel. Arius kehrt außerhalb des Bildes auf die Stufe zurück.
      */
-    private fun kick(scene: CineScene): Script = script {
+    private fun windBlast(scene: CineScene): Script = script {
         val a = f.arius ?: return@script
         val players = f.players().filter { f.canSequence(it) }
         val gate = f.abs(Vec3d.of(ArenaLayout.GATE)).add(0.5, 0.0, 0.5)
         val stand = a.entityPos
         val y0 = f.floorY
         MusicCue.play(f, "kick", 20)
-        // Der Whiteout klärt sich: Man sieht den Tritt und danach den gespaltenen Berg.
+        // Der Whiteout klärt sich: Man sieht den Windstoß und danach den gespaltenen Berg.
         f.atmos(dev.henny.hha_arius.net.AtmosMode.CLEAR, 24)
         // Startpunkte im Mittelgang (|x| <= 2,5, frei von Säulen) so, dass die gerade Flugbahn zum Landeplatz die
         // Toröffnung trifft (dort |x| <= 2): x(z) läuft linear vom Start zur Landung.
@@ -611,7 +716,9 @@ class Scenes(private val f: EirholmFight) {
         val center = if (plan.isEmpty()) f.abs(Vec3d(0.5, 0.0, launchZ)) else plan.map { it.second.first }.fold(Vec3d.ZERO) { acc, v -> acc.add(v) }.multiply(1.0 / plan.size)
         val ground = Vec3d(center.x, y0, center.z)
         val north = flatDir(ground, stand)
-        // 1) Aufbau über die Schultern: Arius steht ruhig mit gesenkter Klinge auf der Altarstufe (kein Schwert-Aufladen).
+        val south = north.negate()
+        val east = Vec3d(-south.z, 0.0, south.x)
+        // 1) Aufbau über die Schultern: Arius steht ruhig mit gesenkter Klinge auf der Altarstufe.
         scene.once { Cine.fade(it, 0xF2F6FA, 1.0, 0.0, 18) }
         f.face(a, ground)
         a.play(AriusPose.IDLE)
@@ -620,27 +727,45 @@ class Scenes(private val f: EirholmFight) {
         wait(8)
         shown { f.say("kick", 40) }
         wait(16)
-        // 2) Windschritt direkt vor die Spieler, dann klare Ganzkörper-Einstellung für die Tritt-Ausholbewegung:
-        //    Gewicht verlagern -> Standbein pflanzen -> Knie hochziehen -> gerader Stoßtritt (Schwert bleibt tief hinten).
-        val front = ground.add(north.multiply(2.4))
-        scene.line(front.add(north.multiply(4.6)).add(-1.8, 2.3, 0.0), front.add(-3.0, 1.35, 2.1), front.add(0.0, 1.0, 0.0), front.add(0.0, 1.05, 0.35), 6, 66.0, 58.0)
-        a.play(AriusPose.LUNGE, 4)
-        cue("arius.wind_step", stand, 2.6f, 1.15f)
-        shown { f.fx(FxKind.DASH_STREAK, stand, front, life = 10) }
-        for (i in 1..4) {
-            f.place(a, stand.lerp(front, i / 4.0).let { Vec3d(it.x, stand.y + (y0 - stand.y) * (i / 4.0), it.z) })
-            yield(Unit)
-        }
+        // 2) Ausholen: Halbtotale fast frontal und leicht von oben auf den ganzen Körper (über die Stufenkante hinweg, ohne
+        //    Säule im Vordergrund); die Kamera drückt leise heran.
+        val windup = AriusTimings.ARIUS_WINDUP[AriusPose.STRIP_SLASH]
         f.face(a, ground)
-        wait(2)
-        // Dreiviertel-Seitenansicht auf Arius' ganzen Körper (Standbein, anziehendes rechtes Knie, gesenkte Klinge hinten).
-        scene.line(front.add(-3.0, 1.35, 2.1), front.add(-2.75, 1.25, 1.75), front.add(0.0, 1.05, 0.35), front.add(0.0, 1.05, 0.55), 16, 58.0, 50.0)
-        a.play(AriusPose.KICK_PREP, 16)
-        wait(5)
-        cue("frost_step", front, 1.6f, 0.78f)
-        wait(11)
-        // 3) Aufprallbild: Treffer-Stopp, Arius hält das gestreckte Trittbein; alle hängen in der Luft; Schleuderanimation startet.
-        val hitstop = 12
+        a.play(AriusPose.STRIP_SLASH, windup)
+        val feet = Vec3d(stand.x, stand.y, stand.z)
+        scene.line(
+            feet.add(south.multiply(5.0)).add(east.multiply(1.3)).add(0.0, 2.5, 0.0), feet.add(south.multiply(4.3)).add(east.multiply(1.1)).add(0.0, 2.2, 0.0),
+            feet.add(0.0, 1.2, 0.0), feet.add(0.0, 1.1, 0.0), windup, 60.0, 54.0,
+        )
+        shown { f.fxAll(FxKind.GALE, feet, south, a = 7f, b = 1f, life = windup + 2, e1 = a) }
+        cue("cut.reverse_wind", stand, 2.4f, 1.15f)
+        wait(windup - 6)
+        // Ein Beat Beinahe-Stille direkt vor dem Hieb.
+        MusicCue.duck(f, 0.05f, 10)
+        cue("iai.glint", stand, 1.4f, 1.4f)
+        wait(6)
+        // 3) Stoß: zurück hinter die Gruppe (wie im Aufbau, nur höher und weiter): Über ihre Köpfe sieht man ihn den Hieb
+        //    ausführen und die Windwand den Gang herunter auf alle zugleich rollen; dieselbe Einstellung hält den Treffer.
+        val toGroup = Vec3d(ground.x - stand.x, 0.0, ground.z - stand.z).length()
+        val toGate = Vec3d(gate.x - stand.x, 0.0, gate.z - stand.z).length()
+        val travel = 8
+        val release = feet.add(south.multiply(1.2))
+        val speed = ((toGroup - 1.2) / travel).coerceAtLeast(0.5)
+        shown {
+            f.fxAll(FxKind.GALE, release, south.multiply(toGate + 12.0), a = speed.toFloat(), b = 2f, life = ((toGate + 12.0) / speed).toInt() + 12)
+            f.fxAll(FxKind.FLASH, feet, a = 0.22f, life = 5)
+            f.fx(FxKind.CLEAR_WAVE, feet, a = 5f, life = 14)
+        }
+        f.sceneSound(net.minecraft.sound.SoundEvents.ENTITY_BREEZE_WIND_BURST.value(), feet, 3.6f, 0.5f)
+        f.sceneSound("arius.wind_step", feet, 3.2f, 0.6f)
+        f.sceneSound("cut.strike", feet, 2.2f, 1.25f)
+        f.calls.hitShake(feet, 2.5f, 30f)
+        val hitstop = 10
+        val overGroup = ground.add(south.multiply(4.6)).add(east.multiply(0.9)).add(0.0, 3.0, 0.0)
+        val between = ground.lerp(feet, 0.42).add(0.0, 1.9, 0.0)
+        scene.line(overGroup, ground.add(south.multiply(3.8)).add(east.multiply(0.7)).add(0.0, 2.7, 0.0), between, between.add(south.multiply(0.6)), travel + hitstop, 66.0, 60.0)
+        wait(travel)
+        // 4) Erfasst: Treffer-Stopp, alle hängen zugleich in der Windwand; Schleuderanimation startet für jeden.
         val recover = 46
         for ((p, lp) in plan) if (f.canSequence(p)) {
             Hold.drop(p)
@@ -651,25 +776,16 @@ class Scenes(private val f: EirholmFight) {
             Entrance.storyFx(f, FxKind.KICK_FLING, start, a = hitstop.toFloat(), b = fl.toFloat(), life = hitstop + fl + recover, e1 = p)
         }
         MusicCue.duck(f, 0f, 14)
-        val south = north.negate()
         shown {
-            f.fxAll(FxKind.FLASH, front, a = 0.45f, life = 6)
-            f.fxAll(FxKind.TIME_SLOW, front, a = 0.9f, life = 14)
-            f.fx(FxKind.GALE, front.add(0.0, 1.0, 0.0), south.multiply(16.0), a = 1f, life = 16)
-            Vfx.shockwave(f.world, Vfx.Style.HEAVEN, front, 7f, 16, 2.4f)
-            f.fx(FxKind.CLEAR_WAVE, front, a = 9f, life = 16)
+            f.fxAll(FxKind.TIME_SLOW, ground, a = 0.9f, life = 12)
+            f.fx(FxKind.CLEAR_WAVE, ground, a = 6f, life = 14)
+            f.world.spawnParticles(ParticleTypes.SNOWFLAKE, ground.x, ground.y + 1.2, ground.z, 60, 2.2, 0.9, 1.2, 0.35)
         }
-        // Szenenklänge über die Kamera (sceneSound): Bis 1.14 trug ein Stinger plus cut.strike den Treffer, beides fiel mit
-        // dem Umbau des Tritts weg; jetzt wieder ein schwerer Körper unter Tritt und Aufprall.
-        f.sceneSound("hold.impact", front, 3.2f, 0.62f)
-        f.sceneSound("arius.kick", front, 3.4f, 0.68f)
-        f.sceneSound("cut.strike", front, 3.0f, 0.72f)
-        f.sceneSound(net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, front, 2.4f, 0.6f)
-        f.calls.hitShake(front, 5f, 30f)
-        val above = front.add(north.multiply(2.8)).add(-2.0, 2.8, 0.0)
-        scene.line(above, above.add(north.multiply(0.35)).add(0.0, 0.25, 0.0), front.add(0.0, 1.0, 0.8), ground.add(south.multiply(0.8)).add(0.0, 1.15, 0.0), hitstop, 58.0, 54.0)
+        f.sceneSound("hold.impact", ground, 2.6f, 0.7f)
+        f.sceneSound(net.minecraft.sound.SoundEvents.ENTITY_BREEZE_WIND_BURST.value(), ground, 3.0f, 0.75f)
+        f.sceneSound(net.minecraft.sound.SoundEvents.ENTITY_PLAYER_ATTACK_KNOCKBACK, ground, 2.0f, 0.6f)
         wait(hitstop)
-        // 4) Flug durch die Toröffnung, jeder mit Verfolgerkamera hinter sich.
+        // 5) Flug durch die Toröffnung, jeder mit Verfolgerkamera hinter sich.
         var flight = 24
         val launched = ArrayList<ServerPlayerEntity>()
         for ((p, lp) in plan) {
@@ -682,7 +798,7 @@ class Scenes(private val f: EirholmFight) {
             launched += p
         }
         MusicCue.play(f, "silence", 1)
-        // Luftzug der Weggetretenen beim Abflug (an der Verfolgerkamera hörbar), dann der Windstoß durchs Tor.
+        // Luftzug beim Abflug (an der Verfolgerkamera hörbar), dann der Windstoß durchs Tor.
         val whoosh = ground.add(0.0, 1.2, 0.0)
         f.sceneSound("arius.wind_step", whoosh, 2.6f, 0.55f)
         f.sceneSound(net.minecraft.sound.SoundEvents.ENTITY_BREEZE_WIND_BURST.value(), whoosh, 2.2f, 0.7f)
@@ -2454,7 +2570,7 @@ class Scenes(private val f: EirholmFight) {
                 p.onLanding()
             }
         }
-        yieldAll(scene.play(script { yieldAll(kick(scene)) }))
+        yieldAll(scene.play(script { yieldAll(windBlast(scene)) }))
         f.victory()
     }
 
@@ -2645,6 +2761,15 @@ class Scenes(private val f: EirholmFight) {
     }
 
     private companion object {
+        /** Unterste geschnittene Lage (relativ): y = 0 bleibt als Boden der Kluft stehen und wird verschneit. */
+        const val CUT_FLOOR = 1
+
+        /** Weißer Horizont: Lauf der Lichtklinge vom Tempeltor über das Plateau bis an den Bergfuß. */
+        const val PLATEAU_TICKS = 16
+
+        /** Weißer Horizont: Dauer der Bergspaltung vom Nord- bis zum Südfuß (vorher 24, „rattert zu schnell durch“). */
+        const val CLEAVE_TICKS = 72
+
         /** Ticks von der Auflösung des Drachen bis zu seinem Verschwinden (Höhepunkt des Lichts, wie DragonDissolve.PEAK). */
         const val RETURN_PEAK = 14
 

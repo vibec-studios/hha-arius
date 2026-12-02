@@ -67,7 +67,9 @@ class VerifyBoss : FabricClientGameTest {
                     "yanglater" -> yangLater()
                     "vaultpace" -> vaultPace()
                     "fallrecover" -> fallRecovery()
-                    "kickpose" -> kickPose()
+                    "kickpose", "windblast" -> windBlast()
+                    "cleft" -> cleftViews()
+                    "cutseq" -> cutSequence()
                     "clash", "laststand", "climax" -> climax()
                     "hole" -> hole(feed = true)
                     "holefail" -> hole(feed = false)
@@ -471,12 +473,19 @@ class VerifyBoss : FabricClientGameTest {
         shot("forge_ice_blade")
     }
 
-    private fun VerifyKit.kickPose() {
+    /**
+     * Windstoß aus dem Tempel (ersetzt den Tritt): mit -Darius.verify.bots=n (Standard 3) stehen n echte Zusatzspieler
+     * mit im Gang, damit sichtbar wird, dass EIN Stoß alle gemeinsam erfasst. Bilder alle 2 Ticks bis nach der Landung.
+     * Die Bots fliegen ohne eigenen Client nur grob (der Server bewegt sie), ihre Landung setzt [Hold] wie bei echten Spielern.
+     */
+    private fun VerifyKit.windBlast() {
         temple()
+        val n = System.getProperty("arius.verify.bots", "3").toInt()
+        if (n > 0) addBots(n)
         server {
             val f = checkNotNull(fight())
             val scene = CineScene(f) { }
-            val method = Scenes::class.java.getDeclaredMethod("kick", CineScene::class.java).apply { isAccessible = true }
+            val method = Scenes::class.java.getDeclaredMethod("windBlast", CineScene::class.java).apply { isAccessible = true }
             @Suppress("UNCHECKED_CAST")
             val body = method.invoke(f.scenes, scene) as Script
             f.calls.reset()
@@ -484,23 +493,94 @@ class VerifyBoss : FabricClientGameTest {
             f.place(f.arius!!, f.abs(dev.henny.hha_arius.arena.ArenaLayout.CUT_STAND))
             f.startDirector(scene.play(body))
         }
-        // Capture every beat of the kick anticipation + strike + launch:
-        // calm opening -> weight shift/plant foot -> knee chambered -> kick snap -> extended kick hitstop -> flight.
-        tick(16)
-        shot("kick_opening")
-        check(waitUntil(80, 1) { server { fight()?.arius?.pose == AriusPose.KICK_PREP } })
-        tick(5)
-        shot("kick_plant")
-        tick(4)
-        shot("kick_knee_up")
-        tick(4)
-        shot("kick_knee_peak")
-        tick(3)
-        shot("kick_extend")
-        tick(2)
-        shot("kick_impact")
-        tick(16)
-        shot("kick_flight")
+        var t = 0
+        while (t < 190 && server { fight()?.phase } != null) {
+            // shot() wartet selbst einen Tick: pro Schleifendurchlauf genau ein Tick.
+            if (t % 2 == 0) shot("wind_%03d".format(t)) else keepBots(1)
+            if (t % 10 == 0) log("wind t=$t " + server { srv ->
+                val f = fight()
+                "pose=${f?.arius?.pose} " + srv.playerManager.playerList.joinToString { p -> "%s(%.1f %.1f %.1f)".format(p.name.string, p.x - (f?.origin?.x ?: 0), p.y - (f?.origin?.y ?: 0), p.z - (f?.origin?.z ?: 0)) }
+            })
+            t++
+        }
+    }
+
+    /**
+     * Der gespaltene Berg in Ruhe aus mehreren Blickwinkeln (Spaltinneres, Gipfelarena, Horn-Keil). Der Berg wird ohne
+     * Szene gespalten ([Scenes.ensureSplitImmediate]), der Spieler fliegt im Kreativmodus zu jedem Standpunkt.
+     */
+    private fun VerifyKit.cleftViews() {
+        temple()
+        server {
+            val f = checkNotNull(fight())
+            f.startDirector(script { while (true) yield(Unit) })
+            f.calls.reset()
+            f.scenes.ensureSplitImmediate()
+            f.atmos(dev.henny.hha_arius.net.AtmosMode.CLEAR, 2)
+        }
+        cmd("gamemode creative @p")
+        cmd("time set 6000")
+        val cx = dev.henny.hha_arius.arena.ArenaLayout.CUT_X
+        val views = listOf(
+            Triple("cleft_foot", Vec3d(cx - 34.0, 46.0, 30.0), Vec3d(cx, 50.0, 120.0)),
+            Triple("cleft_flank_high", Vec3d(cx + 22.0, 140.0, 118.0), Vec3d(cx, 96.0, 168.0)),
+            Triple("cleft_along", Vec3d(cx, 205.0, 112.0), Vec3d(cx, 120.0, 200.0)),
+            Triple("cleft_inside", Vec3d(cx, 112.0, 150.0), Vec3d(cx, 120.0, 200.0)),
+            Triple("summit_north", Vec3d(cx, 200.0, 168.0), Vec3d(cx, 196.0, 250.0)),
+            Triple("summit_cine", Vec3d(cx + 32.0, 228.0, 162.0), Vec3d(cx, 191.0, 234.0)),
+            Triple("summit_top", Vec3d(cx + 16.0, 262.0, 214.0), Vec3d(cx, 176.0, 250.0)),
+            Triple("summit_south", Vec3d(cx - 6.0, 205.0, 330.0), Vec3d(cx, 196.0, 250.0)),
+            Triple("cleft_south", Vec3d(cx + 40.0, 130.0, 430.0), Vec3d(cx, 90.0, 330.0)),
+            Triple("summit_gap_close", Vec3d(cx + 12.0, 192.0, 208.0), Vec3d(cx, 172.0, 236.0)),
+            Triple("summit_ring_cut", Vec3d(cx + 16.0, 184.0, 196.0), Vec3d(cx, 174.0, 216.0)),
+            Triple("horn_side", Vec3d(cx + 46.0, 200.0, 250.0), Vec3d(cx, 196.0, 250.0)),
+            Triple("horn_base", Vec3d(cx + 3.0, 180.0, 222.0), Vec3d(cx, 190.0, 250.0)),
+        )
+        client { it.options.hudHidden = true }
+        val only = System.getProperty("arius.verify.views")?.split(',')?.map { it.trim() }?.toSet()
+        for ((name, rel, look) in views) {
+            if (only != null && name !in only) continue
+            server { srv ->
+                val p = player(srv)
+                val f = fight() ?: return@server
+                p.abilities.flying = true
+                p.sendAbilitiesUpdate()
+                val at = f.abs(rel)
+                val d = f.abs(look).subtract(at)
+                val yaw = (Math.toDegrees(atan2(d.z, d.x)) - 90.0).toFloat()
+                val pitch = (-Math.toDegrees(atan2(d.y, sqrt(d.x * d.x + d.z * d.z)))).toFloat()
+                p.teleport(f.world, at.x, at.y, at.z, emptySet(), yaw, pitch, false)
+                p.velocity = Vec3d.ZERO
+            }
+            tick(60)
+            settle(300)
+            tick(20)
+            shot(name)
+        }
+        client { it.options.hudHidden = false }
+        cmd("gamemode survival @p")
+    }
+
+    /** Der ganze Übergang nach dem Schlag (Titel, Spaltung, Gipfel, Weiß, Windstoß) alle 2 Ticks als Einzelbild. */
+    private fun VerifyKit.cutSequence() {
+        temple()
+        server { srv ->
+            val f = checkNotNull(fight())
+            val c = f.abs(dev.henny.hha_arius.arena.ArenaLayout.CUT_STAND)
+            player(srv).teleport(f.world, c.x + 5.2, f.floorY, c.z + 11.5, emptySet(), 155f, -6f, false)
+            f.calls.reset()
+            f.startDirector(f.scenes.theCut())
+        }
+        check(waitUntil(260, 1) { server { fight()?.arius?.pose == AriusPose.CUT_RELEASE } })
+        val every = System.getProperty("arius.verify.every", "2").toInt()
+        val total = System.getProperty("arius.verify.ticks", "420").toInt()
+        var t = 0
+        while (t < total && server { fight()?.phase } != null) {
+            if (t % 10 == 0) log("seq t=$t " + server { fight()?.let { "phase=${it.phase} pose=${it.arius?.pose} split=${it.scenes.isSplitActive}" } })
+            // shot() wartet selbst einen Tick: pro Schleifendurchlauf genau ein Tick.
+            if (t % every == 0) shot("seq_%03d".format(t)) else tick(1)
+            t++
+        }
     }
 
     private fun VerifyKit.templeHorizon() {
