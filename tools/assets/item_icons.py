@@ -83,31 +83,39 @@ SWORD_COL = {
 
 
 def solvane_icon():
-    """Solvane (seit 1.4.2): diagonale Bastardklinge mit breiter perlweißer Schneide und leuchtender Eis-Hohlkehle,
-    Parierstange als goldene Drachenschwingen mit Eisjuwel, dunkle Griffwicklung, Goldknauf mit Eisstein."""
+    """Solvane (seit 1.17, Katana): diagonale, leicht gekrümmte Klinge mit Stahlrücken, weißer Härtelinie und eisblauer
+    Schneide, die Spitze biegt zum Rücken zurück. Goldene Habaki, nachtblaues Stichblatt mit Goldrand und den beiden
+    Drachenaugen (oben Gold, unten Eisblau), nachtblaue Rautenwicklung mit perlweißen Rauten, goldene Kappe."""
     im = H.Img()
-    W = H.hexc('#ffffff'); B = H.hexc('#8fd8ff'); B2 = H.hexc('#d4f2ff'); S = H.hexc('#a9bdd6'); S2 = H.hexc('#cdd9e8')
-    for y in range(0, 10):
-        c = 15 - y
-        if y == 0:
-            im.set(15, 0, W)
-            continue
-        im.set(c - 1, y, W)
-        im.set(c, y, B2 if y % 3 == 1 else B)
-        if c + 1 < 16:
-            im.set(c + 1, y, S if y > 2 else S2)
+    W = H.hexc('#ffffff'); B = H.hexc('#8fd8ff'); B2 = H.hexc('#c4ecff')
+    S1 = H.hexc('#8a9ab3'); S2 = H.hexc('#b7c6da')
     gold = [H.hexc('#8a6228'), H.hexc('#c99a3e'), H.hexc('#f1d58c')]
-    guard = [((5, 10), -1), ((4, 9), 2), ((3, 8), 2), ((2, 7), 1), ((2, 6), 1), ((1, 5), 0),
-             ((6, 11), 2), ((7, 12), 2), ((8, 13), 1), ((9, 13), 1), ((10, 14), 0)]
-    for (x, y), k in guard:
-        im.set(x, y, H.hexc('#4fb0f0') if k < 0 else gold[k])
-    im.set(3, 9, gold[1]); im.set(6, 12, gold[1])
-    im.set(6, 10, H.hexc('#d9f4ff'))
-    D = H.hexc('#262335'); d = H.hexc('#5a5478')
-    for (x, y, c) in ((4, 11, d), (5, 11, D), (3, 12, D), (4, 12, d), (2, 13, d), (3, 13, D)):
-        im.set(x, y, c)
-    for (x, y, c) in ((1, 14, H.hexc('#8fd8ff')), (0, 14, gold[2]), (1, 15, gold[1]), (0, 15, gold[0]), (2, 14, gold[1]), (1, 13, gold[2])):
-        im.set(x, y, c)
+    navy = [H.hexc('#0e1528'), H.hexc('#223257'), H.hexc('#3d5585')]
+    pearl = H.hexc('#e9eef5')
+    # Klinge: je Zeile Rücken, Härtelinie, Schneide (von links nach rechts). Unter der Spitze ein Versatz um einen
+    # Pixel nach links: die Biegung zum Rücken.
+    for y in range(1, 10):
+        c = 15 - y if y >= 4 else 14 - y
+        im.set(c - 1, y, S1 if y > 5 else S2)
+        im.set(c, y, W)
+        if y > 1:
+            im.set(c + 1, y, B if y % 3 else B2)
+    im.set(13, 0, W)
+    # Habaki
+    im.set(5, 10, gold[2]); im.set(6, 10, gold[1])
+    # Stichblatt quer zur Klinge (von oben links nach unten rechts), Augen an den Enden
+    for (x, y, col) in ((3, 8, gold[1]), (4, 9, navy[2]), (5, 9, navy[1]), (6, 11, navy[1]), (7, 11, navy[2]),
+                        (7, 12, gold[1]), (4, 10, navy[1]), (5, 11, navy[0])):
+        im.set(x, y, col)
+    im.set(3, 9, H.hexc('#ffd36a'))          # goldenes Auge
+    im.set(8, 12, H.hexc('#5fb4ec'))         # eisblaues Auge
+    # Griff: nachtblau mit perlweißen Rauten, zwei Pixel breit
+    for (x, y, col) in ((4, 11, navy[1]), (3, 12, pearl), (4, 12, navy[0]), (2, 12, navy[1]), (3, 13, navy[0]),
+                        (2, 13, pearl), (1, 13, navy[1]), (2, 14, navy[0])):
+        im.set(x, y, col)
+    # Kappe
+    for (x, y, col) in ((0, 14, gold[2]), (1, 14, gold[1]), (0, 15, gold[1]), (1, 15, gold[0])):
+        im.set(x, y, col)
     return im.outline()
 
 
