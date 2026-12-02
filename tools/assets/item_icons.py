@@ -14,13 +14,14 @@ import hud_icons as H  # noqa: E402
 ROOT = H.ROOT
 OUT_ITEM = os.path.join(ROOT, 'src', 'main', 'resources', 'assets', 'hha_arius', 'textures', 'item')
 
-# k Umriss, P0..P3 Perlweiß (dunkel → hell), g/G Gold, i/I Eis, w Schwinge (hell), d dunkles Leder
+# k Umriss, P0..P3 Perlweiß (dunkel → hell), g/G Gold, n/N Nachtblau, i/I Eis, w Schwinge (hell), d dunkles Leder
 LEGEND = {
     'k': H.hexc('#141826'),
     '1': H.hexc('#5d6f8c'), '2': H.hexc('#98a9c2'), '3': H.hexc('#cfd9e8'), '4': H.hexc('#f3f7fc'),
     'g': H.hexc('#9c7230'), 'G': H.hexc('#e2c37e'),
     'i': H.hexc('#4f95cc'), 'I': H.hexc('#bfeaff'),
     'd': H.hexc('#2a2f40'),
+    'n': H.hexc('#1a2747'), 'N': H.hexc('#3f5687'),     # Nachtblaustahl (seit 1.17 statt Goldbändern)
 }
 
 # Seit 1.4.2: gepanzerte Faust von vorn – vier Fingerplatten mit Goldnieten, Daumen quer davor, Eis-Juwel auf dem
@@ -38,10 +39,10 @@ GAUNTLET = [
     '.k3333IiIi2211k.',
     '..k333iIi22211k.',
     '...kk2222211kk..',
-    '...kGgGgGgGgk...',
+    '...kNnNnNnNnk...',
     '..k4333332211kk.',
     '.k433333222111k.',
-    '.kgGgGgGgGgGgkk.',
+    '.kGnNnNnNnNnGkk.',
 ]
 LEGEND['w'] = H.hexc('#ffffff')
 
