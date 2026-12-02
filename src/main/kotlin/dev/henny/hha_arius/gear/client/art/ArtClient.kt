@@ -70,6 +70,7 @@ object ArtClient {
     var previous = Spell.YANG_PLATFORM
         private set
     private val cdUntil = LongArray(Spell.entries.size)
+    private val cdTotal = LongArray(Spell.entries.size)
 
     /** Grundkosten je Technik (vom Server). */
     val costs = IntArray(Spell.entries.size)
@@ -109,7 +110,11 @@ object ArtClient {
                 lastOfSchool[it.school.ordinal] = it.ordinal
             }
             Spell.of(p.previous)?.let { previous = it }
-            for (i in cdUntil.indices) cdUntil[i] = now + (p.cooldowns.getOrNull(i) ?: 0)
+            for (i in cdUntil.indices) {
+                val rem = (p.cooldowns.getOrNull(i) ?: 0).toLong()
+                cdUntil[i] = now + rem
+                cdTotal[i] = if (rem <= 0L) 0L else maxOf(cdTotal[i], rem)
+            }
             artCdUntil = now + p.artCooldown
             holeCdUntil = now + p.holeCooldown
             gliding = p.gliding
@@ -124,6 +129,7 @@ object ArtClient {
             useHeld = false
             castHeld = false
             artHeld = false
+            cdTotal.fill(0L)
         }
     }
 
@@ -353,19 +359,34 @@ object ArtClient {
         val cy = context.scaledWindowHeight / 2
         val anim = ArtAnims.get(player.id)
         if (holdsGauntlets(player)) {
-            // Dezente Anzeige rechts unter dem Fadenkreuz: Modus, im Magiemodus dazu die gewählte Technik.
+            // Anzeige rechts unter dem Fadenkreuz in Originalgröße (16×16), damit Kontur und Abklingzeit auch auf Schnee scharf bleiben.
             val magic = mode(player) == GauntletMode.MAGIC
-            val x = cx + 9
-            val y = cy + 7
-            context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, icon(if (magic) "mode_magic" else "mode_melee"), x, y, 9, 9, 0xC0FFFFFF.toInt())
+            val x = cx + 5
+            val y = cy + 10
+            val modeBorder = if (magic) 0xC09FE6FF.toInt() else 0xA08CA4C4.toInt()
+            hudSlot(context, x, y, modeBorder)
+            context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, icon(if (magic) "mode_magic" else "mode_melee"), x, y, 16, 16, -1)
             ComboHud.render(context, mode(player))
             if (magic) {
+                val sx = x + 21
                 val left = cooldownLeft(selected)
-                val alpha = if (left > 0) 0x70FFFFFF else 0xD0FFFFFF.toInt()
-                context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, icon(selected.key), x + 11, y - 1, 11, 11, alpha)
+                val border = if (left > 0) 0xFF3A4458.toInt() else 0xD89FE6FF.toInt()
+                hudSlot(context, sx, y, border)
+                val tint = if (left > 0) 0xFF9EB0C8.toInt() else -1
+                context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, icon(selected.key), sx, y, 16, 16, tint)
                 if (left > 0) {
-                    val text = String.format("%.0f", Math.ceil(left / 20.0))
-                    context.drawText(client.textRenderer, text, x + 24, y + 1, 0xFFB0B8C8.toInt(), true)
+                    val total = cdTotal[selected.ordinal].coerceAtLeast(left).coerceAtLeast(1L)
+                    val frac = (left.toFloat() / total).coerceIn(0f, 1f)
+                    val sweepH = (frac * 16f).toInt().coerceIn(0, 16)
+                    if (sweepH > 0) context.fill(sx, y, sx + 16, y + sweepH, 0x88080D1A.toInt())
+                    context.fill(sx - 2, y + 19, sx + 18, y + 22, 0xAA000000.toInt())
+                    val fillW = ((1f - frac) * 20f).toInt().coerceIn(0, 20)
+                    if (fillW > 0) context.fill(sx - 2, y + 20, sx - 2 + fillW, y + 21, 0xFF9FE6FF.toInt())
+                    val text = ((left + 19) / 20).toString()
+                    val tx = sx + 21
+                    val ty = y + 4
+                    context.fill(tx - 2, ty - 1, tx + client.textRenderer.getWidth(text) + 2, ty + 9, 0xCC0B1020.toInt())
+                    context.drawText(client.textRenderer, text, tx, ty, -1, false)
                 }
             }
             if (anim?.anim == Anim.CAST_CHARGE) {
@@ -382,6 +403,15 @@ object ArtClient {
             // Ladebalken des Klaren Schnitts (Vertrag: Ladung aus der gehaltenen Zeit; Mindest- und Volladung fest).
             chargeBar(context, cx, cy + 20, anim.age(tickDelta), ArtTimings.ART_CHARGE_MIN.toFloat(), ArtTimings.ART_CHARGE_FULL.toFloat(), 0xFFFFFFFF.toInt())
         }
+    }
+
+    /** Dunkler Frost-Rahmen im Stil der HHA-Cooldown-Leiste, damit 16×16-Symbole auf jedem Hintergrund scharf bleiben. */
+    private fun hudSlot(context: DrawContext, x: Int, y: Int, border: Int) {
+        context.fill(x - 1, y - 1, x + 17, y + 17, 0x900B1020.toInt())
+        context.fill(x - 2, y - 2, x + 18, y - 1, border)
+        context.fill(x - 2, y + 17, x + 18, y + 18, border)
+        context.fill(x - 2, y - 1, x - 1, y + 17, border)
+        context.fill(x + 17, y - 1, x + 18, y + 17, border)
     }
 
     /** Schmaler Ladebalken mit Marke bei Mindestladung; voll = golden. */
